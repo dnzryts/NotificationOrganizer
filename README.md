@@ -1,0 +1,80 @@
+# Notification Organizer
+
+An Android app that records every notification you receive during the day, sorts them into categories, and turns them into a dashboard, a focus score, and practical suggestions for cutting down interruptions.
+
+Everything is stored locally on the phone. Nothing is uploaded.
+
+## Features
+
+**Today**
+- Every notification of the day, grouped by category (Messages, Work, Social, Finance, Shopping, Promotions, News, Entertainment, Travel & Delivery, Calendar, System, Other)
+- Timeline view and a **Needs action** view (messages, work, finance, calendar and starred items)
+- Search, category filters, star items, tick off action items
+- Browse previous days
+
+**Dashboard**
+- Totals, distraction count, focus score, action items done
+- Category donut chart, notifications by hour (peak hour highlighted), top apps, last-7-days trend
+
+**Insights**
+- **Focus score (0–100)** based on interruptions during your focus hours, the longest quiet stretch, and late-night notifications
+- Suggestions such as:
+  - mute an app whose notifications are mostly promotions (with a button that opens that app's notification settings)
+  - batch a distracting app instead of reacting to every alert
+  - your busiest hour, and the absence of a 45-minute quiet block → Do Not Disturb
+  - notifications after 10 PM → Bedtime mode
+  - day-over-average trends, social-media share, and open action items
+
+**Settings**
+- Notification-access status, pause recording
+- Focus hours (default 9 AM–6 PM)
+- History retention (7 / 14 / 30 / 90 days)
+- Per-app category override, or ignore an app entirely
+- Delete all data
+
+## How categorization works
+
+`Categorizer.kt` is rule-based and runs on-device:
+
+1. Your per-app override
+2. Content rules for mixed apps — e.g. an OTP SMS → Finance, a "12.12 sale" SMS → Promotions, a Shopee "out for delivery" → Travel & Delivery
+3. A table of well-known apps (WhatsApp, Slack, Gmail, Grab, Shopee, DBS, OCBC, UOB, …)
+4. The category the app itself declares on the notification
+5. Keywords in title/text
+6. Package-name heuristics (`bank`, `wallet`, `news`, …)
+
+## Install
+
+Every push builds APKs on GitHub Actions. Open the latest run under **Actions → Android CI**, download the `NotificationOrganizer-apk` artifact, and install the APK on your phone (allow installing from unknown sources).
+
+On first launch, tap **Open settings** and enable **Notification Organizer** under *Notification access*.
+
+> iOS does not allow apps to read other apps' notifications, so this app is Android-only (Android 8.0+).
+
+## Build locally
+
+Requires Android Studio (or JDK 17 + Android SDK 35).
+
+```bash
+./gradlew assembleDebug          # app/build/outputs/apk/debug/
+./gradlew testDebugUnitTest      # categorizer & insight engine tests
+```
+
+## Project layout
+
+```
+app/src/main/java/com/notificationorganizer/
+├── service/NotificationCaptureService.kt   # NotificationListenerService that captures notifications
+├── data/NotificationDatabase.kt            # SQLite storage
+├── data/NotificationRepository.kt          # capture pipeline, queries, settings
+├── domain/Categorizer.kt                   # rule-based categorization
+├── domain/InsightEngine.kt                 # dashboard stats, focus score, suggestions
+└── ui/                                     # Jetpack Compose screens (Today, Dashboard, Insights, Settings)
+```
+
+## Ideas for next steps
+
+- End-of-day digest notification (WorkManager)
+- Weekly report and CSV export
+- Home-screen widget with today's count and focus score
+- On-device ML categorization learned from your overrides

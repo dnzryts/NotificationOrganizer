@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bell -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30c-1.7,0 -3,1.3 -3,3v1.6c-6.3,1.4 -11,7 -11,13.6v10.6l-4,4v2h36v-2l-4,-4V48.2c0,-6.6 -4.7,-12.2 -11,-13.6V33c0,-1.7 -1.3,-3 -3,-3zM49,68c0,2.8 2.2,5 5,5s5,-2.2 5,-5z" />
+    <!-- Sorting bars -->
+    <path
+        android:fillColor="#FFD54F"
+        android:pathData="M64,38h12v3h-12zM64,44h9v3h-9zM64,50h6v3h-6z" />
+</vector>

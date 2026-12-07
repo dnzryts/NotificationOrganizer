@@ -1,0 +1,195 @@
+package com.notificationorganizer.ui.screens
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.notificationorganizer.domain.AppPref
+import com.notificationorganizer.domain.Category
+import com.notificationorganizer.domain.FocusWindow
+import com.notificationorganizer.domain.InsightEngine
+import com.notificationorganizer.ui.MainViewModel
+import com.notificationorganizer.ui.UiState
+import com.notificationorganizer.ui.components.SectionCard
+
+@Composable
+fun SettingsScreen(state: UiState, vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val settings by vm.repo.settings.collectAsState()
+    var confirmClear by remember { mutableStateOf(false) }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
+        item {
+            SectionCard("Notification access") {
+                Text(
+                    if (state.accessGranted) "✅ Access granted — notifications are being recorded."
+                    else "⚠️ Access not granted — nothing is being recorded.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = {
+                    ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }) { Text(if (state.accessGranted) "Manage access" else "Grant access") }
+                Spacer(Modifier.height(8.dp))
+                ToggleRow("Record notifications", "Pause to stop saving new notifications.", settings.captureEnabled) { on ->
+                    vm.updateSettings { it.copy(captureEnabled = on) }
+                }
+            }
+        }
+
+        item {
+            SectionCard("Focus hours") {
+                Text(
+                    "Used for the focus score and quiet-stretch insight.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                HourStepper("Start", settings.focus.startHour, 0..(settings.focus.endHour - 1)) { h ->
+                    vm.updateSettings { it.copy(focus = FocusWindow(h, it.focus.endHour)) }
+                }
+                HourStepper("End", settings.focus.endHour, (settings.focus.startHour + 1)..24) { h ->
+                    vm.updateSettings { it.copy(focus = FocusWindow(it.focus.startHour, h)) }
+                }
+            }
+        }
+
+        item {
+            SectionCard("Keep history for") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(7, 14, 30, 90).forEach { d ->
+                        FilterChip(
+                            selected = settings.retentionDays == d,
+                            onClick = { vm.updateSettings { it.copy(retentionDays = d) } },
+                            label = { Text("$d days") },
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.appPrefs.isNotEmpty()) {
+            item {
+                Text(
+                    "Apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 20.dp, top = 12.dp),
+                )
+                Text(
+                    "Pin a category for an app, or ignore apps you never want recorded.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                )
+            }
+            items(state.appPrefs, key = { it.packageName }) { p -> AppRow(p, vm) }
+        }
+
+        item {
+            SectionCard("Data") {
+                Text(
+                    "All data is stored only on this device and never uploaded.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = { confirmClear = true }) { Text("Delete all recorded notifications") }
+            }
+        }
+    }
+
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Delete everything?") },
+        text = { Text("This removes all recorded notifications. App settings are kept.") },
+        confirmButton = { TextButton(onClick = { vm.clearAll(); confirmClear = false }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun HourStepper(label: String, hour: Int, range: IntRange, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        IconButton(onClick = { onChange(hour - 1) }, enabled = hour - 1 in range) { Icon(Icons.Default.Remove, "Earlier") }
+        Text(if (hour == 24) "Midnight" else InsightEngine.formatHour(hour), modifier = Modifier.width(80.dp), style = MaterialTheme.typography.bodyLarge)
+        IconButton(onClick = { onChange(hour + 1) }, enabled = hour + 1 in range) { Icon(Icons.Default.Add, "Later") }
+    }
+}
+
+@Composable
+private fun AppRow(p: AppPref, vm: MainViewModel) {
+    var menu by remember { mutableStateOf(false) }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(p.appLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                Box {
+                    AssistChip(
+                        onClick = { menu = true },
+                        label = { Text(p.categoryOverride?.let { "${it.emoji} ${it.label}" } ?: "Auto category") },
+                    )
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(text = { Text("Auto category") }, onClick = { vm.setAppCategory(p, null); menu = false })
+                        Category.entries.forEach { c ->
+                            DropdownMenuItem(text = { Text("${c.emoji} ${c.label}") }, onClick = { vm.setAppCategory(p, c); menu = false })
+                        }
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Switch(checked = !p.ignored, onCheckedChange = { vm.setAppIgnored(p, !it) })
+                Text(if (p.ignored) "Ignored" else "Recording", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    }
+}
