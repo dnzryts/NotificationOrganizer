@@ -45,7 +45,7 @@ Everything is stored locally on the phone. Nothing is uploaded.
 
 ## Install
 
-Every push builds APKs on GitHub Actions. Open the latest run under **Actions → Android CI**, download the `NotificationOrganizer-apk` artifact, and install the APK on your phone (allow installing from unknown sources).
+On your Android phone, download **NotificationOrganizer.apk** from the [Latest build release](https://github.com/dnzryts/NotificationOrganizer/releases/tag/latest) and open it to install (allow installing from unknown sources). Every push to `main` refreshes it.
 
 On first launch, tap **Open settings** and enable **Notification Organizer** under *Notification access*.
 
