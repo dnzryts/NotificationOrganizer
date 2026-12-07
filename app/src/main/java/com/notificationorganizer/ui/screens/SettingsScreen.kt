@@ -14,12 +14,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -48,7 +48,9 @@ import com.notificationorganizer.domain.FocusWindow
 import com.notificationorganizer.domain.InsightEngine
 import com.notificationorganizer.ui.MainViewModel
 import com.notificationorganizer.ui.UiState
+import com.notificationorganizer.ui.components.AppIcon
 import com.notificationorganizer.ui.components.SectionCard
+import com.notificationorganizer.ui.theme.color
 
 @Composable
 fun SettingsScreen(state: UiState, vm: MainViewModel) {
@@ -56,7 +58,13 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
     val settings by vm.repo.settings.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
+        item {
+            Text(
+                "Settings", style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(start = 20.dp, top = 28.dp, bottom = 8.dp),
+            )
+        }
         item {
             SectionCard("Notification access") {
                 Text(
@@ -107,17 +115,24 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
 
         if (state.appPrefs.isNotEmpty()) {
             item {
-                Text(
-                    "Apps", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(start = 20.dp, top = 12.dp),
-                )
-                Text(
-                    "Pin a category for an app, or ignore apps you never want recorded.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
-                )
+                SectionCard(contentPadding = 6.dp) {
+                    Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)) {
+                        Text("Apps", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Pin a category for an app, or stop recording it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    state.appPrefs.forEachIndexed { i, p ->
+                        if (i > 0) HorizontalDivider(
+                            Modifier.padding(start = 66.dp, end = 12.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        )
+                        AppRow(p, vm)
+                    }
+                }
             }
-            items(state.appPrefs, key = { it.packageName }) { p -> AppRow(p, vm) }
         }
 
         item {
@@ -165,31 +180,37 @@ private fun HourStepper(label: String, hour: Int, range: IntRange, onChange: (In
 @Composable
 private fun AppRow(p: AppPref, vm: MainViewModel) {
     var menu by remember { mutableStateOf(false) }
-    Column {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(p.appLabel, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                Box {
-                    AssistChip(
-                        onClick = { menu = true },
-                        label = { Text(p.categoryOverride?.let { "${it.emoji} ${it.label}" } ?: "Auto category") },
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(p.packageName, p.categoryOverride, size = 38.dp, showBadge = false)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                p.appLabel, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1,
+                color = if (p.ignored) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            )
+            Box {
+                Surface(
+                    onClick = { menu = true }, shape = CircleShape,
+                    color = (p.categoryOverride?.color ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.12f),
+                    modifier = Modifier.padding(top = 4.dp),
+                ) {
+                    Text(
+                        (p.categoryOverride?.let { "${it.emoji} ${it.label}" } ?: "✨ Auto category") + "  ▾",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(text = { Text("Auto category") }, onClick = { vm.setAppCategory(p, null); menu = false })
-                        Category.entries.forEach { c ->
-                            DropdownMenuItem(text = { Text("${c.emoji} ${c.label}") }, onClick = { vm.setAppCategory(p, c); menu = false })
-                        }
+                }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("✨ Auto category") }, onClick = { vm.setAppCategory(p, null); menu = false })
+                    Category.entries.forEach { c ->
+                        DropdownMenuItem(text = { Text("${c.emoji} ${c.label}") }, onClick = { vm.setAppCategory(p, c); menu = false })
                     }
                 }
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Switch(checked = !p.ignored, onCheckedChange = { vm.setAppIgnored(p, !it) })
-                Text(if (p.ignored) "Ignored" else "Recording", style = MaterialTheme.typography.labelSmall)
-            }
         }
-        HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        Switch(checked = !p.ignored, onCheckedChange = { vm.setAppIgnored(p, !it) })
     }
 }

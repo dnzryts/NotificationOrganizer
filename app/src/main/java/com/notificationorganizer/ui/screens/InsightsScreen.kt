@@ -3,7 +3,9 @@ package com.notificationorganizer.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,22 +13,36 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.notificationorganizer.domain.InsightEngine
 import com.notificationorganizer.domain.Suggestion
 import com.notificationorganizer.domain.SuggestionKind
@@ -41,8 +57,8 @@ import com.notificationorganizer.ui.components.SectionCard
 fun InsightsScreen(state: UiState, vm: MainViewModel) {
     val s = state.summary
     val focus = vm.repo.settings.value.focus
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        DayHeader(state.day, vm::previousDay, vm::nextDay, vm::today)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+        DayHeader(state.day, vm::previousDay, vm::nextDay, vm::today, title = "Insights")
 
         if (s == null || s.total == 0) {
             EmptyState("💡", "No insights yet", "Suggestions appear once a few notifications have been recorded.")
@@ -51,33 +67,38 @@ fun InsightsScreen(state: UiState, vm: MainViewModel) {
 
         SectionCard {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Focus score", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("FOCUS SCORE", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
                 ScoreGauge(s.focusScore, s.focusLabel)
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    "Based on interruptions between ${InsightEngine.formatHour(focus.startHour)} and ${InsightEngine.formatHour(focus.endHour)}",
+                    "Interruptions between ${InsightEngine.formatHour(focus.startHour)} and ${InsightEngine.formatHour(focus.endHour % 24)}",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                Metric(if (s.longestQuietMinutes < 0) "—" else formatMinutes(s.longestQuietMinutes), "Longest quiet\nstretch")
-                Metric("${s.interruptionsPerFocusHour}", "Interruptions\nper focus hour")
-                Metric("${s.lateNightCount}", "After\n10 PM")
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Metric(if (s.longestQuietMinutes < 0) "—" else formatMinutes(s.longestQuietMinutes), "Longest quiet", Modifier.weight(1f))
+                Metric("${s.interruptionsPerFocusHour}", "Per focus hour", Modifier.weight(1f))
+                Metric("${s.lateNightCount}", "After 10 PM", Modifier.weight(1f))
             }
         }
 
-        if (s.actionableTotal > 0) SectionCard("Action items") {
+        if (s.actionableTotal > 0) SectionCard("To-dos", subtitle = "${s.actionableDone} of ${s.actionableTotal} handled") {
             val progress = s.actionableDone.toFloat() / s.actionableTotal
-            Text("${s.actionableDone} of ${s.actionableTotal} handled", style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(8.dp))
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(CircleShape),
+                color = MaterialTheme.colorScheme.tertiary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                strokeCap = StrokeCap.Round,
+            )
         }
 
         Text(
             "Suggestions",
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 20.dp, top = 16.dp, bottom = 4.dp),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp),
         )
         if (state.suggestions.isEmpty()) {
             EmptyState("✅", "All good", "Nothing stands out today. Check back later.")
@@ -87,42 +108,49 @@ fun InsightsScreen(state: UiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun Metric(value: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+private fun Metric(value: String, label: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        }
     }
 }
 
 private fun formatMinutes(m: Int) = if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"
 
+private data class KindStyle(val icon: ImageVector, val tint: Color)
+
+@Composable
+private fun styleFor(kind: SuggestionKind): KindStyle = when (kind) {
+    SuggestionKind.MUTE -> KindStyle(Icons.Rounded.NotificationsOff, Color(0xFFEC4647))
+    SuggestionKind.BATCH -> KindStyle(Icons.Rounded.ViewAgenda, Color(0xFFF47230))
+    SuggestionKind.FOCUS -> KindStyle(Icons.Rounded.CenterFocusStrong, MaterialTheme.colorScheme.primary)
+    SuggestionKind.SLEEP -> KindStyle(Icons.Rounded.Bedtime, Color(0xFF6A4CE2))
+    SuggestionKind.TREND -> KindStyle(Icons.AutoMirrored.Rounded.TrendingUp, Color(0xFF257DE0))
+    SuggestionKind.POSITIVE -> KindStyle(Icons.Rounded.EmojiEvents, Color(0xFF16A34A))
+    SuggestionKind.ACTION -> KindStyle(Icons.Rounded.PushPin, MaterialTheme.colorScheme.tertiary)
+}
+
 @Composable
 private fun SuggestionCard(s: Suggestion) {
     val ctx = LocalContext.current
-    val (emoji, container) = when (s.kind) {
-        SuggestionKind.MUTE -> "🔕" to MaterialTheme.colorScheme.errorContainer
-        SuggestionKind.BATCH -> "🗂️" to MaterialTheme.colorScheme.secondaryContainer
-        SuggestionKind.FOCUS -> "🎯" to MaterialTheme.colorScheme.primaryContainer
-        SuggestionKind.SLEEP -> "🌙" to MaterialTheme.colorScheme.primaryContainer
-        SuggestionKind.TREND -> "📈" to MaterialTheme.colorScheme.secondaryContainer
-        SuggestionKind.POSITIVE -> "🌟" to MaterialTheme.colorScheme.tertiaryContainer
-        SuggestionKind.ACTION -> "📌" to MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    Card(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.cardColors(containerColor = container),
-    ) {
-        Row(Modifier.padding(16.dp)) {
-            Text(emoji, fontSize = 24.sp)
-            Spacer(Modifier.width(12.dp))
+    val style = styleFor(s.kind)
+    SectionCard(contentPadding = 16.dp) {
+        Row {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(style.tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(style.icon, null, tint = style.tint) }
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(s.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(2.dp))
-                Text(s.detail, style = MaterialTheme.typography.bodyMedium)
+                Text(s.title, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(3.dp))
+                Text(s.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val action = actionFor(s)
                 if (action != null) {
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = { action.second(ctx) }) { Text(action.first) }
+                    Spacer(Modifier.height(10.dp))
+                    FilledTonalButton(onClick = { action.second(ctx) }) { Text(action.first) }
                 }
             }
         }

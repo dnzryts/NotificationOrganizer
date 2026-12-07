@@ -7,10 +7,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Lightbulb
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SpaceDashboard
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SpaceDashboard
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.animation.Crossfade
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -29,13 +37,12 @@ import com.notificationorganizer.ui.screens.InsightsScreen
 import com.notificationorganizer.ui.screens.SettingsScreen
 import com.notificationorganizer.ui.screens.TodayScreen
 import com.notificationorganizer.ui.theme.NotificationOrganizerTheme
-import androidx.compose.foundation.layout.Box
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    TODAY("Today", Icons.Filled.Notifications),
-    DASHBOARD("Dashboard", Icons.Filled.Dashboard),
-    INSIGHTS("Insights", Icons.Filled.Lightbulb),
-    SETTINGS("Settings", Icons.Filled.Settings),
+private enum class Tab(val label: String, val selectedIcon: ImageVector, val icon: ImageVector) {
+    TODAY("Today", Icons.Rounded.Notifications, Icons.Outlined.Notifications),
+    DASHBOARD("Dashboard", Icons.Rounded.SpaceDashboard, Icons.Outlined.SpaceDashboard),
+    INSIGHTS("Insights", Icons.Rounded.Lightbulb, Icons.Outlined.Lightbulb),
+    SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
 class MainActivity : ComponentActivity() {
@@ -51,20 +58,28 @@ class MainActivity : ComponentActivity() {
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 Scaffold(
                     bottomBar = {
-                        NavigationBar {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
                             Tab.entries.forEachIndexed { i, t ->
                                 NavigationBarItem(
                                     selected = tab == i,
                                     onClick = { tab = i },
-                                    icon = { Icon(t.icon, contentDescription = null) },
+                                    icon = { Icon(if (tab == i) t.selectedIcon else t.icon, contentDescription = null) },
                                     label = { Text(t.label) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    ),
                                 )
                             }
                         }
                     },
                 ) { padding ->
-                    Box(Modifier.padding(padding)) {
-                        when (Tab.entries[tab]) {
+                    Crossfade(
+                        targetState = Tab.entries[tab],
+                        modifier = Modifier.padding(padding),
+                        label = "tab",
+                    ) { current ->
+                        when (current) {
                             Tab.TODAY -> TodayScreen(state, vm)
                             Tab.DASHBOARD -> DashboardScreen(state, vm)
                             Tab.INSIGHTS -> InsightsScreen(state, vm)
