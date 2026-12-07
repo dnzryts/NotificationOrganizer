@@ -116,6 +116,9 @@ class NotificationRepository private constructor(context: Context) {
         val captureEnabled: Boolean = true,
         val retentionDays: Int = 30,
         val focus: FocusWindow = FocusWindow(),
+        val appLock: Boolean = false,
+        /** Seconds the app may stay in the background before it locks again. */
+        val lockGraceSeconds: Int = 60,
     )
 
     fun updateSettings(transform: (Settings) -> Settings) {
@@ -125,6 +128,8 @@ class NotificationRepository private constructor(context: Context) {
             .putInt("retention", s.retentionDays)
             .putInt("focus_start", s.focus.startHour)
             .putInt("focus_end", s.focus.endHour)
+            .putBoolean("app_lock", s.appLock)
+            .putInt("lock_grace", s.lockGraceSeconds)
             .apply()
         _settings.value = s
         bump()
@@ -134,6 +139,8 @@ class NotificationRepository private constructor(context: Context) {
         captureEnabled = prefs.getBoolean("capture", true),
         retentionDays = prefs.getInt("retention", 30),
         focus = FocusWindow(prefs.getInt("focus_start", 9), prefs.getInt("focus_end", 18)),
+        appLock = prefs.getBoolean("app_lock", false),
+        lockGraceSeconds = prefs.getInt("lock_grace", 60),
     )
 
     private suspend fun io(block: () -> Unit) {

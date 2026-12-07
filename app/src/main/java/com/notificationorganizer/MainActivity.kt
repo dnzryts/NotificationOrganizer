@@ -1,7 +1,10 @@
 package com.notificationorganizer
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.mutableStateOf
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -24,13 +27,15 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.notificationorganizer.ui.AppLock
+import com.notificationorganizer.ui.LockScreen
 import com.notificationorganizer.ui.MainViewModel
 import com.notificationorganizer.ui.screens.DashboardScreen
 import com.notificationorganizer.ui.screens.InsightsScreen
@@ -45,55 +50,122 @@ private enum class Tab(val label: String, val selectedIcon: ImageVector, val ico
     SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private val vm: MainViewModel by viewModels()
+
+    /** True while the lock screen is showing. Compose state, so the UI swaps automatically. */
+    private var locked by mutableStateOf(false)
+    private var prompting = false
+    private var tab by mutableIntStateOf(0)
+
+    private val lockSettings get() = vm.repo.settings.value
+
+    private fun unlock() {
+        if (prompting) return
+        prompting = true
+        AppLock.authenticate(
+            this, "Unlock Notification Organizer", "Confirm it's you",
+            onSuccess = { prompting = false; locked = false },
+            onError = { prompting = false },
+        )
+    }
+
+    /** Turning the lock on or off always requires proving it's you first. */
+    private fun setAppLock(enable: Boolean) {
+        if (enable && !AppLock.isAvailable(this)) {
+            Toast.makeText(this, "Set up a fingerprint or screen lock in your phone settings first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AppLock.authenticate(
+            this,
+            if (enable) "Turn on app lock" else "Turn off app lock",
+            "Confirm with your fingerprint or screen lock",
+            onSuccess = { vm.updateSettings { it.copy(appLock = enable) } },
+        )
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        locked = savedInstanceState?.getBoolean("locked") ?: lockSettings.appLock
+        tab = savedInstanceState?.getInt("tab") ?: 0
         setContent {
             NotificationOrganizerTheme {
-                val state by vm.state.collectAsStateWithLifecycle()
-                var tab by rememberSaveable { mutableIntStateOf(0) }
-                Scaffold(
-                    bottomBar = {
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
-                            Tab.entries.forEachIndexed { i, t ->
-                                NavigationBarItem(
-                                    selected = tab == i,
-                                    onClick = { tab = i },
-                                    icon = { Icon(if (tab == i) t.selectedIcon else t.icon, contentDescription = null) },
-                                    label = { Text(t.label) },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    ),
-                                )
-                            }
-                        }
-                    },
-                ) { padding ->
-                    Crossfade(
-                        targetState = Tab.entries[tab],
-                        modifier = Modifier.padding(padding),
-                        label = "tab",
-                    ) { current ->
-                        when (current) {
-                            Tab.TODAY -> TodayScreen(state, vm)
-                            Tab.DASHBOARD -> DashboardScreen(state, vm)
-                            Tab.INSIGHTS -> InsightsScreen(state, vm)
-                            Tab.SETTINGS -> SettingsScreen(state, vm)
-                        }
+                if (locked) LockScreen(onUnlock = ::unlock)
+                else MainContent()
+            }
+        }
+    }
+
+    @Composable
+    private fun MainContent() {
+        val state by vm.state.collectAsStateWithLifecycle()
+        Scaffold(
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
+                    Tab.entries.forEachIndexed { i, t ->
+                        NavigationBarItem(
+                            selected = tab == i,
+                            onClick = { tab = i },
+                            icon = { Icon(if (tab == i) t.selectedIcon else t.icon, contentDescription = null) },
+                            label = { Text(t.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                        )
                     }
+                }
+            },
+        ) { padding ->
+            Crossfade(
+                targetState = Tab.entries[tab],
+                modifier = Modifier.padding(padding),
+                label = "tab",
+            ) { current ->
+                when (current) {
+                    Tab.TODAY -> TodayScreen(state, vm)
+                    Tab.DASHBOARD -> DashboardScreen(state, vm)
+                    Tab.INSIGHTS -> InsightsScreen(state, vm)
+                    Tab.SETTINGS -> SettingsScreen(state, vm, onAppLockChange = ::setAppLock)
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("locked", locked)
+        outState.putInt("tab", tab)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Ignore stops caused by our own fingerprint dialog or a rotation.
+        if (prompting || isChangingConfigurations) return
+        backgroundedAt = SystemClock.elapsedRealtime()
+        // "Immediately": lock now so the recent-apps preview shows the lock screen, not your notifications.
+        if (lockSettings.appLock && lockSettings.lockGraceSeconds == 0) locked = true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val s = lockSettings
+        if (s.appLock && backgroundedAt > 0 &&
+            SystemClock.elapsedRealtime() - backgroundedAt >= s.lockGraceSeconds * 1000L
+        ) locked = true
+        backgroundedAt = 0
     }
 
     override fun onResume() {
         super.onResume()
         // The user may have just granted access in system settings.
         vm.refreshAccess()
+    }
+
+    companion object {
+        /** Survives activity re-creation; 0 means "not in background". */
+        private var backgroundedAt = 0L
     }
 }

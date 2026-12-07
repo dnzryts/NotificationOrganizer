@@ -1,5 +1,7 @@
 <resources>
-    <style name="Theme.NotificationOrganizer" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- AppCompat parent so the fingerprint dialog renders correctly on Android 8.x. -->
+    <style name="Theme.NotificationOrganizer" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/window_background</item>
     </style>
 </resources>

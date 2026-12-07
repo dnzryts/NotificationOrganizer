@@ -53,7 +53,7 @@ import com.notificationorganizer.ui.components.SectionCard
 import com.notificationorganizer.ui.theme.color
 
 @Composable
-fun SettingsScreen(state: UiState, vm: MainViewModel) {
+fun SettingsScreen(state: UiState, vm: MainViewModel, onAppLockChange: (Boolean) -> Unit) {
     val ctx = LocalContext.current
     val settings by vm.repo.settings.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
@@ -79,6 +79,30 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 Spacer(Modifier.height(8.dp))
                 ToggleRow("Record notifications", "Pause to stop saving new notifications.", settings.captureEnabled) { on ->
                     vm.updateSettings { it.copy(captureEnabled = on) }
+                }
+            }
+        }
+
+        item {
+            SectionCard("Privacy") {
+                ToggleRow(
+                    "🔒  App lock",
+                    "Require your fingerprint (or screen lock) to open the app.",
+                    settings.appLock,
+                ) { on -> onAppLockChange(on) }
+                if (settings.appLock) {
+                    Spacer(Modifier.height(12.dp))
+                    Text("Lock again", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0 to "Immediately", 60 to "After 1 min", 300 to "After 5 min").forEach { (sec, label) ->
+                            FilterChip(
+                                selected = settings.lockGraceSeconds == sec,
+                                onClick = { vm.updateSettings { it.copy(lockGraceSeconds = sec) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
                 }
             }
         }
