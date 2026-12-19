@@ -89,6 +89,11 @@ class NotificationRepository private constructor(context: Context) {
     suspend fun setDone(id: Long, done: Boolean) = io { db.setDone(id, done) }
     suspend fun setStarred(id: Long, starred: Boolean) = io { db.setStarred(id, starred) }
 
+    suspend fun delete(id: Long) = io { db.deleteById(id) }
+
+    /** Puts a deleted record back (used by Undo). */
+    suspend fun restore(r: NotificationRecord) = io { db.insert(r) }
+
     suspend fun appPrefs(): List<AppPref> = withContext(Dispatchers.IO) { db.appPrefs() }
 
     suspend fun setAppCategory(pref: AppPref, category: Category?) = io {

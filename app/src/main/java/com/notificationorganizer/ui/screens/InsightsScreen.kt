@@ -3,7 +3,24 @@ package com.notificationorganizer.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import com.notificationorganizer.ui.components.AppSheet
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +73,8 @@ import com.notificationorganizer.ui.components.SectionCard
 @Composable
 fun InsightsScreen(state: UiState, vm: MainViewModel) {
     val s = state.summary
+    val dismissed by vm.dismissed.collectAsState()
+    var appSheet by remember { mutableStateOf<Pair<String, String>?>(null) }
     val focus = vm.repo.settings.value.focus
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
         DayHeader(state.day, vm::previousDay, vm::nextDay, vm::today, title = "Insights")
@@ -100,11 +119,34 @@ fun InsightsScreen(state: UiState, vm: MainViewModel) {
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp),
         )
-        if (state.suggestions.isEmpty()) {
-            EmptyState("✅", "All good", "Nothing stands out today. Check back later.")
+        val hidden = state.suggestions.count { vm.suggestionKey(it) in dismissed }
+        if (state.suggestions.size == hidden) {
+            EmptyState("✅", "All good", if (hidden > 0) "You've cleared every suggestion for today." else "Nothing stands out today. Check back later.")
         }
-        state.suggestions.forEach { SuggestionCard(it) }
+        state.suggestions.forEach { sug ->
+            key(vm.suggestionKey(sug)) {
+                AnimatedVisibility(
+                    visible = vm.suggestionKey(sug) !in dismissed,
+                    exit = shrinkVertically() + fadeOut(),
+                    enter = expandVertically() + fadeIn(),
+                ) {
+                    SuggestionCard(
+                        sug,
+                        onDismiss = { vm.dismiss(sug) },
+                        onAppDetails = sug.packageName?.let { pkg ->
+                            { appSheet = pkg to (state.records.firstOrNull { it.packageName == pkg }?.appLabel ?: pkg) }
+                        },
+                    )
+                }
+            }
+        }
+        if (hidden > 0) TextButton(
+            onClick = { vm.restoreSuggestions() },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) { Text("Show $hidden dismissed suggestion${if (hidden == 1) "" else "s"}") }
     }
+
+    appSheet?.let { (pkg, label) -> AppSheet(pkg, label, state.records, vm, onDismiss = { appSheet = null }) }
 }
 
 @Composable
@@ -133,24 +175,40 @@ private fun styleFor(kind: SuggestionKind): KindStyle = when (kind) {
 }
 
 @Composable
-private fun SuggestionCard(s: Suggestion) {
+private fun SuggestionCard(s: Suggestion, onDismiss: () -> Unit, onAppDetails: (() -> Unit)?) {
     val ctx = LocalContext.current
     val style = styleFor(s.kind)
     SectionCard(contentPadding = 16.dp) {
-        Row {
+        Row(Modifier.pointerInput(Unit) {
+            // Fling the card sideways to dismiss it.
+            var dx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dx = 0f },
+                onDragEnd = { if (kotlin.math.abs(dx) > 120.dp.toPx()) onDismiss() },
+                onHorizontalDrag = { _, d -> dx += d },
+            )
+        }) {
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(style.tint.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) { Icon(style.icon, null, tint = style.tint) }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(s.title, style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(s.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f).padding(top = 2.dp))
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, "Dismiss", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                    }
+                }
                 Spacer(Modifier.height(3.dp))
                 Text(s.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val action = actionFor(s)
-                if (action != null) {
+                if (action != null || onAppDetails != null) {
                     Spacer(Modifier.height(10.dp))
-                    FilledTonalButton(onClick = { action.second(ctx) }) { Text(action.first) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (action != null) FilledTonalButton(onClick = { action.second(ctx) }) { Text(action.first) }
+                        if (onAppDetails != null) TextButton(onClick = onAppDetails) { Text("App details") }
+                    }
                 }
             }
         }

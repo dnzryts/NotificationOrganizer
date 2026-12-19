@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -29,7 +30,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,7 +57,6 @@ class MainActivity : AppCompatActivity() {
     /** True while the lock screen is showing. Compose state, so the UI swaps automatically. */
     private var locked by mutableStateOf(false)
     private var prompting = false
-    private var tab by mutableIntStateOf(0)
 
     private val lockSettings get() = vm.repo.settings.value
 
@@ -89,7 +88,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         locked = savedInstanceState?.getBoolean("locked") ?: lockSettings.appLock
-        tab = savedInstanceState?.getInt("tab") ?: 0
         setContent {
             NotificationOrganizerTheme {
                 if (locked) LockScreen(onUnlock = ::unlock)
@@ -101,13 +99,22 @@ class MainActivity : AppCompatActivity() {
     @Composable
     private fun MainContent() {
         val state by vm.state.collectAsStateWithLifecycle()
+        val tab by vm.tab.collectAsStateWithLifecycle()
+        val filter by vm.filter.collectAsStateWithLifecycle()
+        // Back: first clear a Today filter, then return to Today, then leave the app.
+        BackHandler(enabled = tab != 0 || filter.isActive) {
+            if (tab != 0) vm.tab.value = 0 else vm.setFilter(com.notificationorganizer.ui.TodayFilter())
+        }
         Scaffold(
             bottomBar = {
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow, tonalElevation = 0.dp) {
                     Tab.entries.forEachIndexed { i, t ->
                         NavigationBarItem(
                             selected = tab == i,
-                            onClick = { tab = i },
+                            onClick = {
+                                if (tab == i && i == 0) vm.setFilter(com.notificationorganizer.ui.TodayFilter())
+                                vm.tab.value = i
+                            },
                             icon = { Icon(if (tab == i) t.selectedIcon else t.icon, contentDescription = null) },
                             label = { Text(t.label) },
                             colors = NavigationBarItemDefaults.colors(
@@ -137,7 +144,6 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean("locked", locked)
-        outState.putInt("tab", tab)
     }
 
     override fun onStop() {

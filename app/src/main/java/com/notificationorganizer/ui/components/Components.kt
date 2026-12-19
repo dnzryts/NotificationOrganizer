@@ -2,7 +2,18 @@ package com.notificationorganizer.ui.components
 
 import android.content.Context
 import android.util.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.atan2
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,8 +126,23 @@ fun DayHeader(day: LocalDate, onPrev: () -> Unit, onNext: () -> Unit, onToday: (
         today.minusDays(1) -> "Yesterday"
         else -> day.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
     }
+    val haptics = LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+        Modifier.fillMaxWidth()
+            // Swipe the header left/right to move between days.
+            .pointerInput(day) {
+                var dx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { dx = 0f },
+                    onHorizontalDrag = { _, d -> dx += d },
+                    onDragEnd = {
+                        val limit = 64.dp.toPx()
+                        if (dx > limit) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onPrev() }
+                        else if (dx < -limit && day < today) { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onNext() }
+                    },
+                )
+            }
+            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -184,15 +210,19 @@ fun HeroSummary(
     focusScore: Int?,
     focusLabel: String,
     segments: List<Pair<Category, Int>>,
+    onPendingClick: () -> Unit = {},
+    onCategoryClick: (Category) -> Unit = {},
 ) {
     val gradient = Brush.linearGradient(listOf(Color(0xFF4338CA), Color(0xFF6D28D9), Color(0xFF8B5CF6)))
     Box(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
             .clip(MaterialTheme.shapes.extraLarge).background(gradient).padding(20.dp)
     ) {
+        val shownTotal by animateIntAsState(total, tween(700), label = "total")
+        val shownScore by animateIntAsState(focusScore ?: 0, tween(900), label = "score")
         Column {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("$total", style = MaterialTheme.typography.displaySmall, color = Color.White)
+                Text("$shownTotal", style = MaterialTheme.typography.displaySmall, color = Color.White)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (total == 1) "notification" else "notifications",
@@ -202,7 +232,7 @@ fun HeroSummary(
                 Spacer(Modifier.weight(1f))
                 if (focusScore != null) {
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("$focusScore", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                        Text("$shownScore", style = MaterialTheme.typography.headlineMedium, color = Color.White)
                         Text("focus · $focusLabel", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.8f))
                     }
                 }
@@ -227,7 +257,10 @@ fun HeroSummary(
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 segments.take(3).forEach { (c, n) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.clip(CircleShape).clickable { onCategoryClick(c) }.padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(c.color).border(1.dp, Color.White.copy(alpha = 0.6f), CircleShape))
                         Spacer(Modifier.width(5.dp))
                         Text("${c.label} $n", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.9f), maxLines = 1)
@@ -236,9 +269,9 @@ fun HeroSummary(
             }
             if (pendingActions > 0) {
                 Spacer(Modifier.height(12.dp))
-                Surface(shape = CircleShape, color = Color.White.copy(alpha = 0.16f)) {
+                Surface(onClick = onPendingClick, shape = CircleShape, color = Color.White.copy(alpha = 0.16f)) {
                     Text(
-                        "📌  $pendingActions need${if (pendingActions == 1) "s" else ""} your attention",
+                        "📌  $pendingActions need${if (pendingActions == 1) "s" else ""} your attention  →",
                         style = MaterialTheme.typography.labelLarge, color = Color.White,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
@@ -274,24 +307,60 @@ fun ColorDot(color: Color, size: Dp = 10.dp) {
 
 // ---------------------------------------------------------------- charts
 
-/** Donut with a 2dp surface gap between slices; caller renders the legend. */
+/** Donut with a 2dp surface gap between slices; tap a slice to select it. Caller renders the legend. */
 @Composable
-fun DonutChart(slices: List<Pair<Color, Float>>, centerText: String, centerLabel: String, modifier: Modifier = Modifier) {
+fun DonutChart(
+    slices: List<Pair<Color, Float>>,
+    centerText: String,
+    centerLabel: String,
+    modifier: Modifier = Modifier,
+    selectedIndex: Int? = null,
+    onSliceClick: ((Int) -> Unit)? = null,
+) {
     val track = MaterialTheme.colorScheme.surfaceVariant
+    val haptics = LocalHapticFeedback.current
+    val grow = remember(slices.size) { Animatable(0f) }
+    LaunchedEffect(slices.size) { grow.animateTo(1f, tween(800, easing = FastOutSlowInEasing)) }
     Box(modifier.size(148.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(148.dp)) {
+        Canvas(
+            Modifier.size(148.dp).pointerInput(slices) {
+                if (onSliceClick == null) return@pointerInput
+                detectTapGestures { p ->
+                    val total = slices.sumOf { it.second.toDouble() }.toFloat()
+                    if (total <= 0f) return@detectTapGestures
+                    val deg = Math.toDegrees(atan2((p.y - size.height / 2f).toDouble(), (p.x - size.width / 2f).toDouble())).toFloat()
+                    val fromTop = (deg + 90f + 360f) % 360f
+                    var acc = 0f
+                    slices.forEachIndexed { i, (_, v) ->
+                        acc += v / total * 360f
+                        if (fromTop <= acc) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onSliceClick(i)
+                            return@detectTapGestures
+                        }
+                    }
+                }
+            }
+        ) {
             val stroke = 18.dp.toPx()
-            val inset = stroke / 2
-            val arcSize = Size(size.width - stroke, size.height - stroke)
+            val inset = stroke / 2 + 4.dp.toPx()
+            val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
             val total = slices.sumOf { it.second.toDouble() }.toFloat()
             drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(stroke))
             if (total <= 0f) return@Canvas
             val radius = arcSize.width / 2
             val gapDeg = if (slices.size > 1) Math.toDegrees((2.dp.toPx() / radius).toDouble()).toFloat() else 0f
             var start = -90f
-            slices.forEach { (color, value) ->
-                val sweep = value / total * 360f
-                drawArc(color, start + gapDeg / 2, (sweep - gapDeg).coerceAtLeast(0.6f), false, Offset(inset, inset), arcSize, style = Stroke(stroke))
+            slices.forEachIndexed { i, (color, value) ->
+                val sweep = value / total * 360f * grow.value
+                val isSel = selectedIndex == i
+                val dim = selectedIndex != null && !isSel
+                drawArc(
+                    if (dim) color.copy(alpha = 0.35f) else color,
+                    start + gapDeg / 2, (sweep - gapDeg).coerceAtLeast(0.6f), false,
+                    Offset(inset, inset), arcSize,
+                    style = Stroke(if (isSel) stroke + 6.dp.toPx() else stroke),
+                )
                 start += sweep
             }
         }
@@ -315,24 +384,37 @@ fun BarChart(
     height: Dp = 120.dp,
     highlightIndex: Int? = null,
     barColor: Color = MaterialTheme.colorScheme.primary,
+    openLabel: String = "Show",
+    onOpen: ((Int) -> Unit)? = null,
 ) {
     var selected by remember(values) { mutableStateOf<Int?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val grow = remember(values) { Animatable(0f) }
+    LaunchedEffect(values) { grow.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
     val focus = selected ?: highlightIndex
     val dim = barColor.copy(alpha = 0.32f)
     val baseline = MaterialTheme.colorScheme.outlineVariant
     val max = (values.maxOrNull() ?: 0).coerceAtLeast(1)
     Column(modifier.fillMaxWidth()) {
-        Text(
-            focus?.let { tooltip(it) } ?: " ",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(bottom = 6.dp),
-        )
+        Row(Modifier.fillMaxWidth().height(36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                focus?.let { tooltip(it) } ?: " ",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            val sel = selected
+            if (onOpen != null && sel != null && values.getOrElse(sel) { 0 } > 0) {
+                TextButton(onClick = { onOpen(sel) }) { Text("$openLabel →") }
+            }
+        }
         Canvas(
             Modifier.fillMaxWidth().height(height).pointerInput(values) {
                 detectTapGestures { pos ->
                     val slot = size.width.toFloat() / values.size.coerceAtLeast(1)
                     val i = (pos.x / slot).toInt().coerceIn(0, values.lastIndex)
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     selected = if (selected == i) null else i
                 }
             }
@@ -344,7 +426,7 @@ fun BarChart(
             val r = 4.dp.toPx().coerceAtMost(barW / 2)
             values.forEachIndexed { i, v ->
                 if (v == 0) return@forEachIndexed
-                val h = (v.toFloat() / max * size.height).coerceAtLeast(r * 2)
+                val h = (v.toFloat() / max * size.height * grow.value).coerceAtLeast(r * 2)
                 val left = i * slot + (slot - barW) / 2
                 val path = Path().apply {
                     addRoundRect(
@@ -384,6 +466,7 @@ fun scoreColor(score: Int): Color = when {
 @Composable
 fun ScoreGauge(score: Int, label: String, modifier: Modifier = Modifier) {
     val color = scoreColor(score)
+    val anim by animateFloatAsState(score.toFloat(), tween(1000, easing = FastOutSlowInEasing), label = "gauge")
     val track = MaterialTheme.colorScheme.surfaceVariant
     Box(modifier.size(184.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(184.dp)) {
@@ -391,13 +474,13 @@ fun ScoreGauge(score: Int, label: String, modifier: Modifier = Modifier) {
             val tl = Offset(stroke / 2, stroke / 2)
             val s = Size(size.width - stroke, size.height - stroke)
             drawArc(track, 135f, 270f, false, tl, s, style = Stroke(stroke, cap = StrokeCap.Round))
-            if (score > 0) drawArc(
+            if (anim > 0f) drawArc(
                 Brush.sweepGradient(listOf(color.copy(alpha = 0.55f), color)),
-                135f, 270f * score / 100f, false, tl, s, style = Stroke(stroke, cap = StrokeCap.Round),
+                135f, 270f * anim / 100f, false, tl, s, style = Stroke(stroke, cap = StrokeCap.Round),
             )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("$score", fontSize = 52.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text("${anim.toInt()}", fontSize = 52.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Surface(shape = CircleShape, color = color.copy(alpha = 0.14f)) {
                 Text(
                     label, style = MaterialTheme.typography.labelMedium, color = color,
@@ -410,8 +493,13 @@ fun ScoreGauge(score: Int, label: String, modifier: Modifier = Modifier) {
 
 /** App row with icon and a proportional bar. */
 @Composable
-fun AppBarRow(packageName: String, label: String, category: Category, count: Int, max: Int) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+fun AppBarRow(packageName: String, label: String, category: Category, count: Int, max: Int, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 7.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         AppIcon(packageName, category, size = 34.dp, showBadge = false)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -434,11 +522,12 @@ fun AppBarRow(packageName: String, label: String, category: Category, count: Int
 }
 
 @Composable
-fun LegendRow(color: Color, label: String, value: String, onClick: (() -> Unit)? = null) {
+fun LegendRow(color: Color, label: String, value: String, selected: Boolean = false, onClick: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(if (selected) color.copy(alpha = 0.14f) else Color.Transparent)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 5.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))

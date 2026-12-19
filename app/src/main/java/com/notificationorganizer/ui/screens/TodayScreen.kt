@@ -2,7 +2,32 @@ package com.notificationorganizer.ui.screens
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.notificationorganizer.ui.TodayFilter
+import com.notificationorganizer.ui.components.NotificationSheet
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -77,21 +102,53 @@ import java.time.format.DateTimeFormatter
 
 private enum class ViewMode(val label: String) { CATEGORIES("Categories"), TIMELINE("Timeline"), ACTION("To do") }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TodayScreen(state: UiState, vm: MainViewModel) {
     var query by rememberSaveable { mutableStateOf("") }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val filter by vm.filter.collectAsState()
+    val selected = filter.category?.name
     var mode by rememberSaveable { mutableStateOf(ViewMode.CATEGORIES) }
     val expanded = remember { mutableStateOf(setOf<Category>()) }
+    var sheetRecord by remember { mutableStateOf<NotificationRecord?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val zone = ZoneId.systemDefault()
 
     val filtered = state.records.filter { r ->
-        (selected == null || r.category.name == selected) &&
+        (filter.category == null || r.category == filter.category) &&
+            (filter.packageName == null || r.packageName == filter.packageName) &&
+            (filter.hour == null || Instant.ofEpochMilli(r.postedAt).atZone(zone).hour == filter.hour) &&
             (mode != ViewMode.ACTION || r.isActionable) &&
             (query.isBlank() || listOf(r.appLabel, r.title, r.text).any { it?.contains(query, ignoreCase = true) == true })
     }
     val s = state.summary
 
+    fun undoable(message: String, undo: () -> Unit) {
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val result = snackbar.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Short)
+            if (result == SnackbarResult.ActionPerformed) undo()
+        }
+    }
+    val actions = RowActions(
+        onSwipeRight = { r ->
+            if (r.isActionable) {
+                vm.toggleDone(r)
+                undoable(if (r.isDone) "Marked as not done" else "Marked as done") { vm.toggleDone(r.copy(isDone = !r.isDone)) }
+            } else {
+                vm.toggleStar(r)
+                undoable(if (r.isStarred) "Star removed" else "Starred") { vm.toggleStar(r.copy(isStarred = !r.isStarred)) }
+            }
+        },
+        onSwipeLeft = { r ->
+            vm.delete(r)
+            undoable("Notification deleted") { vm.restore(r) }
+        },
+        onLongPress = { r -> sheetRecord = r },
+    )
+
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
         item { DayHeader(state.day, vm::previousDay, vm::nextDay, vm::today) }
 
@@ -104,6 +161,8 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
                 focusScore = s?.takeIf { it.total > 0 }?.focusScore,
                 focusLabel = s?.focusLabel?.lowercase() ?: "",
                 segments = s?.byCategory ?: emptyList(),
+                onPendingClick = { mode = ViewMode.ACTION },
+                onCategoryClick = { c -> vm.setFilter(filter.copy(category = if (filter.category == c) null else c)) },
             )
         }
 
@@ -149,7 +208,7 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
                     val on = selected == c.name
                     FilterChip(
                         selected = on,
-                        onClick = { selected = if (on) null else c.name },
+                        onClick = { vm.setFilter(filter.copy(category = if (on) null else c)) },
                         leadingIcon = { Box(Modifier.size(8.dp).clip(CircleShape).background(c.color)) },
                         label = { Text("${c.label}  ${counts[c]}") },
                         shape = CircleShape,
@@ -158,6 +217,33 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
                         ),
                     )
                 }
+            }
+        }
+
+        if (filter.hour != null || filter.packageName != null) item {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                filter.hour?.let { h ->
+                    InputChip(
+                        selected = true, onClick = { vm.setFilter(filter.copy(hour = null)) },
+                        label = { Text("${InsightEngine.formatHour(h)} – ${InsightEngine.formatHour((h + 1) % 24)}") },
+                        trailingIcon = { Icon(Icons.Rounded.Close, "Remove filter", Modifier.size(16.dp)) },
+                        shape = CircleShape,
+                    )
+                }
+                filter.packageName?.let { pkg ->
+                    InputChip(
+                        selected = true, onClick = { vm.setFilter(filter.copy(packageName = null, appLabel = null)) },
+                        label = { Text(filter.appLabel ?: pkg, maxLines = 1) },
+                        avatar = { AppIcon(pkg, null, size = 18.dp, showBadge = false) },
+                        trailingIcon = { Icon(Icons.Rounded.Close, "Remove filter", Modifier.size(16.dp)) },
+                        shape = CircleShape,
+                    )
+                }
+                TextButton(onClick = { vm.setFilter(TodayFilter()) }) { Text("Clear all") }
             }
         }
 
@@ -187,13 +273,12 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
                             records = if (open) list else list.take(4),
                             more = if (open) 0 else list.size - 4,
                             onMore = { expanded.value = expanded.value + cat },
-                            vm = vm, showCategory = false,
+                            vm = vm, showCategory = false, actions = actions,
                         )
                     }
                 }
             }
             ViewMode.TIMELINE, ViewMode.ACTION -> {
-                val zone = ZoneId.systemDefault()
                 filtered.groupBy { Instant.ofEpochMilli(it.postedAt).atZone(zone).hour }.toList().forEach { (hour, list) ->
                     item(key = "hour-$hour") {
                         GroupCard(
@@ -205,14 +290,28 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
                                     modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
                                 )
                             },
-                            records = list, more = 0, onMore = {}, vm = vm, showCategory = true,
+                            records = list, more = 0, onMore = {}, vm = vm, showCategory = true, actions = actions,
                         )
                     }
                 }
             }
         }
     }
+
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+    }
+
+    sheetRecord?.let { r ->
+        NotificationSheet(r, vm, onDismiss = { sheetRecord = null }, onDelete = actions.onSwipeLeft)
+    }
 }
+
+/** What swiping or long-pressing a row does. */
+private class RowActions(
+    val onSwipeRight: (NotificationRecord) -> Unit,
+    val onSwipeLeft: (NotificationRecord) -> Unit,
+    val onLongPress: (NotificationRecord) -> Unit,
+)
 
 @Composable
 private fun GroupCard(
@@ -222,6 +321,7 @@ private fun GroupCard(
     onMore: () -> Unit,
     vm: MainViewModel,
     showCategory: Boolean,
+    actions: RowActions,
 ) {
     Surface(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).animateContentSize(),
@@ -236,7 +336,7 @@ private fun GroupCard(
                     Modifier.padding(start = 74.dp, end = 16.dp),
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 )
-                NotificationRow(r, vm, showCategory)
+                key(r.id) { SwipeableRow(r, actions) { NotificationRow(r, vm, showCategory, actions) } }
             }
             if (more > 0) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
@@ -283,11 +383,18 @@ private fun relativeTime(t: Long): String {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NotificationRow(r: NotificationRecord, vm: MainViewModel, showCategory: Boolean) {
+private fun NotificationRow(r: NotificationRecord, vm: MainViewModel, showCategory: Boolean, actions: RowActions) {
     var expanded by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().clickable { expanded = !expanded }
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .combinedClickable(
+                onClick = { expanded = !expanded },
+                onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); actions.onLongPress(r) },
+            )
             .alpha(if (r.isDone) 0.5f else 1f)
             .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.Top,
@@ -338,6 +445,55 @@ private fun NotificationRow(r: NotificationRecord, vm: MainViewModel, showCatego
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableRow(r: NotificationRecord, actions: RowActions, content: @Composable () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val state = rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            when (v) {
+                SwipeToDismissBoxValue.StartToEnd -> { actions.onSwipeRight(r); false } // snap back, row stays
+                SwipeToDismissBoxValue.EndToStart -> { actions.onSwipeLeft(r); true }
+                else -> false
+            }
+        },
+        positionalThreshold = { it * 0.35f },
+    )
+    // A tick when the swipe crosses the point where letting go will act.
+    LaunchedEffect(state.targetValue) {
+        if (state.targetValue != SwipeToDismissBoxValue.Settled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+    SwipeToDismissBox(
+        state = state,
+        backgroundContent = {
+            val dir = state.dismissDirection
+            val armed = state.targetValue != SwipeToDismissBoxValue.Settled
+            val (bg, icon, label, align) = when (dir) {
+                SwipeToDismissBoxValue.StartToEnd -> if (r.isActionable) {
+                    Quad(MaterialTheme.colorScheme.tertiary, Icons.Rounded.CheckCircle, if (r.isDone) "Undo done" else "Done", Alignment.CenterStart)
+                } else {
+                    Quad(Color(0xFFF2A600), Icons.Rounded.Star, if (r.isStarred) "Unstar" else "Star", Alignment.CenterStart)
+                }
+                SwipeToDismissBoxValue.EndToStart -> Quad(MaterialTheme.colorScheme.error, Icons.Rounded.Delete, "Delete", Alignment.CenterEnd)
+                else -> Quad(Color.Transparent, Icons.Rounded.Close, "", Alignment.Center)
+            }
+            val color by animateColorAsState(if (armed) bg else bg.copy(alpha = 0.45f), label = "swipe-bg")
+            val scale by animateFloatAsState(if (armed) 1.15f else 0.9f, label = "swipe-icon")
+            Box(Modifier.fillMaxSize().background(color).padding(horizontal = 24.dp), contentAlignment = align) {
+                if (dir != SwipeToDismissBoxValue.Settled) Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (align == Alignment.CenterEnd) Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                    if (align == Alignment.CenterEnd) Spacer(Modifier.width(8.dp))
+                    Icon(icon, null, tint = Color.White, modifier = Modifier.scale(scale))
+                    if (align == Alignment.CenterStart) Spacer(Modifier.width(8.dp))
+                    if (align == Alignment.CenterStart) Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        },
+    ) { content() }
+}
+
+private data class Quad(val bg: Color, val icon: ImageVector, val label: String, val align: Alignment)
 
 @Composable
 fun AccessBanner() {

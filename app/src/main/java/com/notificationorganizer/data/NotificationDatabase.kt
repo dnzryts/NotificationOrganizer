@@ -85,6 +85,10 @@ class NotificationDatabase(context: Context) :
         writableDatabase.update("notifications", ContentValues().apply { put("category", category.name) }, "package = ?", arrayOf(pkg))
     }
 
+    fun deleteById(id: Long) {
+        writableDatabase.delete("notifications", "id = ?", arrayOf(id.toString()))
+    }
+
     fun deleteApp(pkg: String) {
         writableDatabase.delete("notifications", "package = ?", arrayOf(pkg))
     }

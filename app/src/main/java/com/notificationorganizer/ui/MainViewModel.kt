@@ -32,6 +32,16 @@ data class UiState(
     val accessGranted: Boolean = false,
 )
 
+/** Narrows the Today list; set from Today itself or by tapping charts elsewhere. */
+data class TodayFilter(
+    val category: Category? = null,
+    val hour: Int? = null,
+    val packageName: String? = null,
+    val appLabel: String? = null,
+) {
+    val isActive get() = category != null || hour != null || packageName != null
+}
+
 @OptIn(FlowPreview::class)
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -39,6 +49,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val day = MutableStateFlow(LocalDate.now())
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
+
+    /** Selected bottom tab (0 = Today). Lives here so other screens can jump to Today. */
+    val tab = MutableStateFlow(0)
+    val filter = MutableStateFlow(TodayFilter())
+    /** Suggestions the user swiped away, keyed by day + title. */
+    val dismissed = MutableStateFlow(setOf<String>())
 
     init {
         viewModelScope.launch { repo.purgeOld() }
@@ -74,6 +90,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun previousDay() { day.value = day.value.minusDays(1) }
     fun nextDay() { if (day.value < LocalDate.now()) day.value = day.value.plusDays(1) }
     fun today() { day.value = LocalDate.now() }
+    fun setDay(d: LocalDate) { if (d <= LocalDate.now()) day.value = d }
+
+    fun setFilter(f: TodayFilter) { filter.value = f }
+    fun openToday(f: TodayFilter = TodayFilter(), on: LocalDate? = null) {
+        on?.let { setDay(it) }
+        filter.value = f
+        tab.value = 0
+    }
+
+    fun suggestionKey(s: Suggestion) = "${_state.value.day}|${s.title}"
+    fun dismiss(s: Suggestion) { dismissed.value = dismissed.value + suggestionKey(s) }
+    fun restoreSuggestions() { dismissed.value = dismissed.value.filterNot { it.startsWith("${_state.value.day}|") }.toSet() }
+
+    fun delete(r: NotificationRecord) = viewModelScope.launch { repo.delete(r.id) }
+    fun restore(r: NotificationRecord) = viewModelScope.launch { repo.restore(r) }
+
+    fun appPrefFor(pkg: String, label: String): AppPref =
+        _state.value.appPrefs.firstOrNull { it.packageName == pkg } ?: AppPref(pkg, label, null, false)
 
     fun toggleDone(r: NotificationRecord) = viewModelScope.launch { repo.setDone(r.id, !r.isDone) }
     fun toggleStar(r: NotificationRecord) = viewModelScope.launch { repo.setStarred(r.id, !r.isStarred) }

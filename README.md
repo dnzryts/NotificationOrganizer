@@ -12,9 +12,16 @@ Everything is stored locally on the phone. Nothing is uploaded.
 - Search, category filters, star items, tick off action items
 - Browse previous days
 
+**Gestures**
+- Swipe a notification right → mark done (or star), left → delete, with **Undo**
+- Long-press a notification → open the app, copy text, star, show only that app, change the app's category, stop recording it
+- Swipe the date header left/right to change day
+- Tap the summary card's categories or "need your attention" pill to filter
+
 **Dashboard**
 - Totals, distraction count, focus score, action items done
 - Category donut chart, notifications by hour (peak hour highlighted), top apps, last-7-days trend
+- Tap a donut slice, an hour bar or a day to jump to those notifications; tap an app for a detail panel
 
 **Insights**
 - **Focus score (0–100)** based on interruptions during your focus hours, the longest quiet stretch, and late-night notifications
