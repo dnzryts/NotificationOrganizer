@@ -21,8 +21,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
+      - name: Decrypt signing key
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -n "$SIGNING_PASSWORD" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in signing/release.jks.enc \
+              -out "$RUNNER_TEMP/release.jks" -pass env:SIGNING_PASSWORD
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "Using the permanent release key."
+          else
+            echo "::warning::SIGNING_PASSWORD secret not set; release APK is signed with a temporary debug key."
+          fi
       - name: Build APKs
+        env:
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: ./gradlew --no-daemon assembleDebug assembleRelease
+      - name: Verify release signature
+        run: |
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          $APKSIGNER verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -i "SHA-256"
       - uses: actions/upload-artifact@v4
         with:
           name: NotificationOrganizer-apk
@@ -33,7 +51,9 @@ jobs:
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: |
+          if [ -z "$SIGNING_PASSWORD" ]; then echo "::warning::Not publishing: SIGNING_PASSWORD secret not set."; exit 0; fi
           cp app/build/outputs/apk/release/app-release.apk NotificationOrganizer.apk
           gh release view latest >/dev/null 2>&1 || gh release create latest \
             --title "Latest build" \

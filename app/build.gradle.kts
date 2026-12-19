@@ -16,12 +16,27 @@ android {
         versionName = "1.0.0"
     }
 
+    // Permanent release key: CI decrypts signing/release.jks.enc to $KEYSTORE_PATH using the
+    // SIGNING_PASSWORD secret. Without it (e.g. local builds) release falls back to the debug key.
+    val keystorePath = System.getenv("KEYSTORE_PATH")
+    val signingPassword = System.getenv("SIGNING_PASSWORD")
+    val hasReleaseKey = !keystorePath.isNullOrBlank() && !signingPassword.isNullOrBlank() && file(keystorePath).exists()
+    signingConfigs {
+        create("release") {
+            if (hasReleaseKey) {
+                storeFile = file(keystorePath!!)
+                storePassword = signingPassword
+                keyAlias = "notificationorganizer"
+                keyPassword = signingPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the CI-built release APK is installable.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
         }
     }
 
