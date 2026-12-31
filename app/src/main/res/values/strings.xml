@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Notification Organizer</string>
-    <string name="widget_description">Overdue and due-today tasks at a glance, plus today's notifications.</string>
+    <string name="widget_description">Overdue and due-today tasks at a glance, plus the notification count for today.</string>
 </resources>
