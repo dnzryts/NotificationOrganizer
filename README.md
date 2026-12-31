@@ -20,6 +20,11 @@ Everything is stored locally on the phone. Nothing is uploaded.
 - Tasks tab grouped into Overdue / Today / Tomorrow / Upcoming / No date / Done; swipe to complete or delete with Undo
 - Reminders survive reboots; "Alarms & reminders" permission makes them on-the-minute
 
+**Home-screen widget**
+- Long-press your home screen → Widgets → *Notification Organizer*
+- Small: tasks due today with an overdue badge · Wide: Overdue / Today / Next 7 days tiles · Large: adds your next tasks and a **+** button
+- Tap a task to edit it; tap the counts to open Tasks. Task titles are hidden while app lock is on
+
 **Gestures**
 - Swipe a notification right → mark done (or star), left → delete, with **Undo**
 - Long-press a notification → open the app, copy text, star, show only that app, change the app's category, stop recording it

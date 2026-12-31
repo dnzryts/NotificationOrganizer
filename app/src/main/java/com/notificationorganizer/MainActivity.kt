@@ -198,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         if (tab >= 0) vm.tab.value = tab
         val editId = intent?.getLongExtra(EXTRA_EDIT_TASK, -1L) ?: -1L
         if (editId > 0) vm.editTaskById(editId)
+        if (intent?.getBooleanExtra(EXTRA_NEW_TASK, false) == true) vm.newTask()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -215,6 +216,7 @@ class MainActivity : AppCompatActivity() {
         // Ignore stops caused by our own fingerprint dialog or a rotation.
         if (prompting || isChangingConfigurations) return
         backgroundedAt = SystemClock.elapsedRealtime()
+        com.notificationorganizer.widget.WidgetUpdater.request(this)
         // "Immediately": lock now so the recent-apps preview shows the lock screen, not your notifications.
         if (lockSettings.appLock && lockSettings.lockGraceSeconds == 0) locked = true
     }
@@ -240,6 +242,7 @@ class MainActivity : AppCompatActivity() {
         const val EXTRA_OPEN_TAB = "open_tab"
         const val TAB_TASKS = 1
         const val EXTRA_EDIT_TASK = "edit_task"
+        const val EXTRA_NEW_TASK = "new_task"
 
         /** Survives activity re-creation; 0 means "not in background". */
         private var backgroundedAt = 0L

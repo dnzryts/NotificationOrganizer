@@ -13,6 +13,7 @@ import com.notificationorganizer.domain.Reminders
 import com.notificationorganizer.domain.TaskItem
 import com.notificationorganizer.reminders.ReminderScheduler
 import com.notificationorganizer.reminders.TaskNotifier
+import com.notificationorganizer.widget.WidgetUpdater
 import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,10 @@ class NotificationRepository private constructor(context: Context) {
 
     val zone: ZoneId get() = ZoneId.systemDefault()
 
-    private fun bump() { _version.value = _version.value + 1 }
+    private fun bump() {
+        _version.value = _version.value + 1
+        WidgetUpdater.request(appContext)
+    }
 
     // ---- capture ----
 
