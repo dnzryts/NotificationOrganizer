@@ -11,6 +11,10 @@ import com.notificationorganizer.domain.DateTimeExtractor
 import com.notificationorganizer.domain.DetectedTime
 import com.notificationorganizer.domain.Reminders
 import com.notificationorganizer.domain.TaskItem
+import com.notificationorganizer.domain.TaskLikelihood
+import com.notificationorganizer.domain.TaskScore
+import com.notificationorganizer.domain.TaskScorer
+import com.notificationorganizer.domain.TaskSensitivity
 import com.notificationorganizer.reminders.ReminderScheduler
 import com.notificationorganizer.reminders.TaskNotifier
 import com.notificationorganizer.widget.WidgetUpdater
@@ -90,26 +94,66 @@ class NotificationRepository private constructor(context: Context) {
     fun detect(r: NotificationRecord): DetectedTime? =
         DateTimeExtractor.extract("${r.title.orEmpty()} ${r.text.orEmpty()}", LocalDateTime.now(zone))
 
+    data class Assessment(val detected: DetectedTime, val score: TaskScore)
+
+    /** Does this notification look like it needs a task + reminder? Null when it mentions no future time. */
+    fun assess(r: NotificationRecord): Assessment? {
+        val d = detect(r) ?: return null
+        val score = TaskScorer.score(
+            r.title, r.text, r.category, d,
+            appBias = appBias(r.packageName),
+            sensitivity = TaskSensitivity.from(_settings.value.taskSensitivity),
+        )
+        return Assessment(d, score)
+    }
+
     private fun maybeSuggestTask(r: NotificationRecord) {
         val s = _settings.value
-        if (!s.suggestTasks || r.category !in suggestCategories) return
-        val d = detect(r) ?: return
-        val (due, _) = Reminders.fromDetected(d, zone)
+        if (!s.suggestTasks) return
+        val a = assess(r) ?: return
+        if (a.score.likelihood == TaskLikelihood.LOW) return
+        val (due, _) = Reminders.fromDetected(a.detected, zone)
         // Too soon for a useful reminder (e.g. "driver arriving in 5 mins").
         if (due - System.currentTimeMillis() < TimeUnit.MINUTES.toMillis(90)) return
         val now = System.currentTimeMillis()
-        val dedupe = "${r.packageName}|${r.title}|${d.at}"
+        val dedupe = "${r.packageName}|${r.title}|${a.detected.at}"
         if ((suggestedAt[dedupe] ?: 0L) > now - TimeUnit.HOURS.toMillis(6)) return
         suggestedAt[dedupe] = now
-        if (s.autoAddTasks) {
+        val why = a.score.reasons.firstOrNull { !it.startsWith("Mentions") } ?: a.score.reasons.firstOrNull()
+        if (s.autoAddTasks && a.score.likelihood == TaskLikelihood.HIGH) {
             // Called on the capture service's worker thread, so blocking here is fine.
             val draft = draftFromRecord(r)
             if (db.findOpenTask(draft.title, draft.dueAt) != null) return
             val task = runBlocking { saveTask(draft) }
-            TaskNotifier.showAutoAdded(appContext, task)
+            TaskNotifier.showAutoAdded(appContext, task, why)
         } else {
-            TaskNotifier.showSuggestion(appContext, r, d, due)
+            // Not sure enough to add by itself (or "Ask first" is chosen): ask.
+            TaskNotifier.showSuggestion(appContext, r, a.detected, due, why)
         }
+    }
+
+    // ---- learning from your choices (per app) ----
+
+    private fun appBias(pkg: String): Int =
+        TaskScorer.appBias(prefs.getInt("fb_kept_$pkg", 0), prefs.getInt("fb_disc_$pkg", 0))
+
+    private fun countFeedback(pkg: String?, kept: Boolean, delta: Int = 1) {
+        if (pkg == null) return
+        val key = if (kept) "fb_kept_$pkg" else "fb_disc_$pkg"
+        prefs.edit().putInt(key, (prefs.getInt(key, 0) + delta).coerceAtLeast(0)).apply()
+    }
+
+    fun forgetLearning() {
+        val e = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("fb_") }.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    /** Why a task's source notification was (or would be) picked up. */
+    suspend fun reasonsFor(t: TaskItem): TaskScore? {
+        val id = t.sourceNotificationId ?: return null
+        val r = withContext(Dispatchers.IO) { db.recordById(id) } ?: return null
+        return assess(r)?.score
     }
 
     /** A pre-filled, unsaved task for a notification (title, notes, detected due time, default reminders). */
@@ -134,9 +178,11 @@ class NotificationRepository private constructor(context: Context) {
 
     /** Inserts or updates, then (re)schedules its reminders. Returns the saved task. */
     suspend fun saveTask(t: TaskItem): TaskItem {
+        val before = if (t.id == 0L) null else withContext(Dispatchers.IO) { db.task(t.id) }
         val saved = withContext(Dispatchers.IO) {
             if (t.id == 0L) t.copy(id = db.insertTask(t)) else t.also { db.updateTask(it) }
         }
+        if (before != null && before.done != saved.done) countFeedback(saved.sourcePackage, kept = true, delta = if (saved.done) 1 else -1)
         if (saved.done) {
             ReminderScheduler.cancel(appContext, saved.id)
             TaskNotifier.cancel(appContext, TaskNotifier.reminderNotificationId(saved.id))
@@ -146,10 +192,18 @@ class NotificationRepository private constructor(context: Context) {
     }
 
     suspend fun deleteTask(t: TaskItem) {
+        // Deleting an open task that came from a notification teaches the app that app's messages aren't tasks.
+        if (!t.done) countFeedback(t.sourcePackage, kept = false)
         withContext(Dispatchers.IO) { db.deleteTask(t.id) }
         ReminderScheduler.cancel(appContext, t.id)
         TaskNotifier.cancel(appContext, TaskNotifier.reminderNotificationId(t.id))
         bump()
+    }
+
+    /** Undo of a delete: put the task back and take back the "discarded" lesson. */
+    suspend fun restoreTask(t: TaskItem): TaskItem {
+        if (!t.done) countFeedback(t.sourcePackage, kept = false, delta = -1)
+        return saveTask(t.copy(id = 0))
     }
 
     suspend fun createTaskFromRecord(recordId: Long): TaskItem? {
@@ -227,6 +281,8 @@ class NotificationRepository private constructor(context: Context) {
         /** Home-screen widget look: theme name and background opacity (0 = see-through, 1 = solid). */
         val widgetTheme: String = "INDIGO",
         val widgetOpacity: Float = 1f,
+        /** How sure the app must be before adding a task by itself. */
+        val taskSensitivity: String = "BALANCED",
     )
 
     fun updateSettings(transform: (Settings) -> Settings) {
@@ -243,6 +299,7 @@ class NotificationRepository private constructor(context: Context) {
             .putBoolean("remind_hour", s.remindHourBefore)
             .putString("widget_theme", s.widgetTheme)
             .putFloat("widget_opacity", s.widgetOpacity)
+            .putString("task_sensitivity", s.taskSensitivity)
             .putInt("lock_grace", s.lockGraceSeconds)
             .apply()
         _settings.value = s
@@ -260,6 +317,7 @@ class NotificationRepository private constructor(context: Context) {
         remindHourBefore = prefs.getBoolean("remind_hour", true),
         widgetTheme = prefs.getString("widget_theme", "INDIGO") ?: "INDIGO",
         widgetOpacity = prefs.getFloat("widget_opacity", 1f),
+        taskSensitivity = prefs.getString("task_sensitivity", "BALANCED") ?: "BALANCED",
         lockGraceSeconds = prefs.getInt("lock_grace", 60),
     )
 

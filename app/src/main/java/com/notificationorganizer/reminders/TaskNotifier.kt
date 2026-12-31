@@ -113,7 +113,7 @@ object TaskNotifier {
         post(context, id, n)
     }
 
-    fun showSuggestion(context: Context, record: NotificationRecord, detected: DetectedTime, dueAt: Long) {
+    fun showSuggestion(context: Context, record: NotificationRecord, detected: DetectedTime, dueAt: Long, why: String? = null) {
         if (!canPost(context)) return
         ensureChannels(context)
         val id = suggestionNotificationId(record.id)
@@ -125,7 +125,8 @@ object TaskNotifier {
             .setContentText("$title — ${record.appLabel}")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "$title\n${record.text.orEmpty().take(200)}\n\nYou'll be reminded 1 day and 1 hour before."
+                    "$title\n${record.text.orEmpty().take(200)}\n\n" + (why?.let { "Why: $it\n" } ?: "") +
+                        "You'll be reminded 1 day and 1 hour before."
                 )
             )
             .setAutoCancel(true)
@@ -143,7 +144,7 @@ object TaskNotifier {
     fun autoAddedNotificationId(taskId: Long) = (900_000 + taskId % 90_000).toInt()
 
     /** "Task added automatically" with Undo and Edit. */
-    fun showAutoAdded(context: Context, task: TaskItem) {
+    fun showAutoAdded(context: Context, task: TaskItem, why: String? = null) {
         if (!canPost(context)) return
         ensureChannels(context)
         val id = autoAddedNotificationId(task.id)
@@ -168,12 +169,13 @@ object TaskNotifier {
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     "$whenText${task.sourceAppLabel?.let { " · from $it" } ?: ""}" +
-                        if (reminders.isNotEmpty()) "\nReminders: $reminders" else ""
+                        (if (reminders.isNotEmpty()) "\nReminders: $reminders" else "") +
+                        (why?.let { "\nWhy: $it" } ?: "")
                 )
             )
             .setAutoCancel(true)
             .setContentIntent(edit)
-            .addAction(0, "Undo", action(context, TaskReceiver.ACTION_UNDO_AUTO, id) {
+            .addAction(0, "Not a task", action(context, TaskReceiver.ACTION_UNDO_AUTO, id) {
                 putExtra(TaskReceiver.EXTRA_TASK_ID, task.id)
             })
             .addAction(0, "Edit", edit)

@@ -40,6 +40,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -165,8 +166,12 @@ class MainActivity : AppCompatActivity() {
     private fun TaskEditorHost() {
         val editing by vm.editing.collectAsStateWithLifecycle()
         editing?.let { t ->
+            val why by produceState<com.notificationorganizer.domain.TaskScore?>(null, t.id, t.sourceNotificationId) {
+                value = vm.repo.reasonsFor(t)
+            }
             TaskEditorSheet(
                 initial = t,
+                why = why,
                 onDismiss = vm::closeEditor,
                 onSave = { saved ->
                     if (saved.dueAt != null) ensureNotificationPermission(force = true)

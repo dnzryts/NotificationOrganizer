@@ -26,7 +26,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.notificationorganizer.ui.TodayFilter
-import com.notificationorganizer.domain.DetectedTime
+import com.notificationorganizer.domain.TaskLikelihood
+import com.notificationorganizer.data.NotificationRepository
 import com.notificationorganizer.domain.Reminders
 import com.notificationorganizer.reminders.TaskNotifier
 import java.time.LocalDate
@@ -152,7 +153,7 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
         onLongPress = { r -> sheetRecord = r },
         onCreateTask = { r -> vm.taskFromNotification(r) },
         taskIds = state.taskSourceIds,
-        detect = { r -> vm.repo.detect(r) },
+        assess = { r -> vm.repo.assess(r) },
     )
 
     Box(Modifier.fillMaxSize()) {
@@ -351,7 +352,7 @@ private class RowActions(
     val onCreateTask: (NotificationRecord) -> Unit,
     /** Notification ids that already became tasks. */
     val taskIds: Set<Long>,
-    val detect: (NotificationRecord) -> DetectedTime?,
+    val assess: (NotificationRecord) -> NotificationRepository.Assessment?,
 )
 
 @Composable
@@ -537,23 +538,31 @@ private fun SwipeableRow(r: NotificationRecord, actions: RowActions, content: @C
 
 private data class Quad(val bg: Color, val icon: ImageVector, val label: String, val align: Alignment)
 
-/** "📅 Tomorrow, 3 PM · Add task" under notifications that mention a time; "✅ In tasks" once added. */
+/**
+ * Under notifications that look like they need doing: "📅 Likely task · Tomorrow, 3 PM" (high)
+ * or "📅 Tomorrow, 3 PM · Add task?" (maybe). Nothing for low-likelihood ones; "✅ In tasks" once added.
+ */
 @Composable
 private fun TaskChip(r: NotificationRecord, actions: RowActions) {
     val hasTask = r.id in actions.taskIds
-    val detected = remember(r.id, r.title, r.text) { actions.detect(r) }
-    if (!hasTask && detected == null) return
+    val a = remember(r.id, r.title, r.text, r.category) { actions.assess(r) }
+    val likely = a?.score?.likelihood
+    if (!hasTask && (a == null || likely == TaskLikelihood.LOW)) return
     Spacer(Modifier.height(6.dp))
-    Surface(
-        onClick = { actions.onCreateTask(r) },
-        shape = CircleShape,
-        color = if (hasTask) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-    ) {
+    val color = when {
+        hasTask -> MaterialTheme.colorScheme.tertiary
+        likely == TaskLikelihood.HIGH -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(onClick = { actions.onCreateTask(r) }, shape = CircleShape, color = color.copy(alpha = 0.13f)) {
+        val whenText = a?.let { TaskNotifier.describe(Reminders.fromDetected(it.detected, ZoneId.systemDefault()).first, it.detected.hasTime) }
         Text(
-            if (hasTask) "✅ In tasks"
-            else "📅 " + TaskNotifier.describe(Reminders.fromDetected(detected!!, ZoneId.systemDefault()).first, detected.hasTime) + "  ·  Add task",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (hasTask) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+            when {
+                hasTask -> "✅ In tasks"
+                likely == TaskLikelihood.HIGH -> "📅 Likely task · $whenText"
+                else -> "📅 $whenText · Add task?"
+            },
+            style = MaterialTheme.typography.labelMedium, color = color,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }

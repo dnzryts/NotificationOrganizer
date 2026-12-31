@@ -7,7 +7,13 @@ import java.time.LocalTime
 import java.time.temporal.TemporalAdjusters
 
 /** A date/time found in a notification. [hasTime] is false for day-only mentions ("tomorrow", "5 Jan"). */
-data class DetectedTime(val at: LocalDateTime, val hasTime: Boolean, val matched: String)
+data class DetectedTime(
+    val at: LocalDateTime,
+    val hasTime: Boolean,
+    val matched: String,
+    /** False for a bare time ("at 3pm") or "in N minutes/hours". */
+    val hasDate: Boolean = true,
+)
 
 /**
  * Finds the first future date/time mentioned in free text, e.g.
@@ -36,6 +42,10 @@ object DateTimeExtractor {
     private val timeWord = Regex("""\b(noon|midday|midnight)\b""")
     private val atHour = Regex("""\bat\s+(\d{1,2})(?![\d%:./a-z])""")
 
+    private val futureCue = Regex(
+        """\b(tomorrow|tmrw?|next|will|starts?|starting|begins?|see you|meet|meeting|appointment|remind(er)?|due|by|until|later|scheduled|upcoming|let'?s|shall|can we|join|dinner|lunch|call)\b"""
+    )
+
     private val numberWords = mapOf(
         "a" to 1, "an" to 1, "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5,
         "six" to 6, "ten" to 10, "fifteen" to 15, "thirty" to 30,
@@ -52,8 +62,8 @@ object DateTimeExtractor {
             val unit = m.groupValues[2]
             return when {
                 unit.startsWith("day") -> DetectedTime(now.toLocalDate().plusDays(n.toLong()).atTime(9, 0), false, m.value)
-                unit.startsWith("h") -> DetectedTime(now.plusHours(n.toLong()).withSecond(0).withNano(0), true, m.value)
-                else -> DetectedTime(now.plusMinutes(n.toLong()).withSecond(0).withNano(0), true, m.value)
+                unit.startsWith("h") -> DetectedTime(now.plusHours(n.toLong()).withSecond(0).withNano(0), true, m.value, hasDate = false)
+                else -> DetectedTime(now.plusMinutes(n.toLong()).withSecond(0).withNano(0), true, m.value, hasDate = false)
             }
         }
 
@@ -68,9 +78,18 @@ object DateTimeExtractor {
                 DetectedTime(date.value.atTime(defaultTime), false, date.text)
             }
             time != null -> {
+                // A bare time is often a timestamp of something that already happened
+                // ("You logged in at 10:06 am"). Only treat it as a plan with future wording,
+                // or when it is comfortably ahead (an hour+), e.g. "see you at 7".
+                val future = futureCue.containsMatchIn(t)
                 var at = today.atTime(time.value)
-                if (at.isBefore(now)) at = at.plusDays(1)
-                DetectedTime(at, true, time.text)
+                if (at.isBefore(now)) {
+                    if (!future) return null
+                    at = at.plusDays(1)
+                } else if (!future && at.isBefore(now.plusHours(1))) {
+                    return null
+                }
+                DetectedTime(at, true, time.text, hasDate = false)
             }
             else -> return null
         }
@@ -126,12 +145,16 @@ object DateTimeExtractor {
     private fun safeDate(y: Int, m: Int, d: Int): LocalDate? =
         runCatching { LocalDate.of(y, m, d) }.getOrNull()
 
-    /** Without a year, a date earlier than today means next year's. */
+    /**
+     * Without a year: a date in the last ~2 months is a recent past date ("delivered on 30 Dec");
+     * an earlier one means next year's ("due 5 Jan" said in December).
+     */
     private fun dayMonthYear(d: Int, m: Int, y: Int?, today: LocalDate): LocalDate? {
         if (m !in 1..12 || d !in 1..31) return null
         if (y != null) return safeDate(y, m, d)
-        val thisYear = safeDate(today.year, m, d) ?: return null
-        return if (thisYear.isBefore(today)) safeDate(today.year + 1, m, d) else thisYear
+        val candidates = listOfNotNull(safeDate(today.year - 1, m, d), safeDate(today.year, m, d), safeDate(today.year + 1, m, d))
+        val recentPast = candidates.firstOrNull { !it.isAfter(today) && !it.isBefore(today.minusDays(60)) }
+        return recentPast ?: candidates.firstOrNull { !it.isBefore(today) }
     }
 
     private fun monthIndex(s: String): Int = when (s.take(3)) {

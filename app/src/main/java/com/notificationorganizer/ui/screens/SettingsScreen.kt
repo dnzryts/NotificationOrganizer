@@ -55,6 +55,7 @@ import com.notificationorganizer.ui.UiState
 import com.notificationorganizer.ui.components.AppIcon
 import com.notificationorganizer.ui.components.WidgetStyleEditor
 import com.notificationorganizer.widget.WidgetTheme
+import com.notificationorganizer.domain.TaskSensitivity
 import com.notificationorganizer.ui.components.SectionCard
 import com.notificationorganizer.ui.theme.color
 
@@ -122,12 +123,39 @@ fun SettingsScreen(
                         )
                     }
                 }
-                if (settings.suggestTasks) Text(
-                    if (settings.autoAddTasks) "Tasks are saved right away with reminders. Each one shows a notification with Undo."
-                    else "You'll get a notification with an Add task button.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                if (settings.suggestTasks) {
+                    Text(
+                        if (settings.autoAddTasks) "Only notifications that clearly need action are added by themselves (each with a \"Not a task\" button). Unclear ones ask first; past events, receipts, logins and promotions are skipped."
+                        else "You'll get a notification with an Add task button for notifications that look actionable.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("How picky", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TaskSensitivity.entries.forEach { level ->
+                            FilterChip(
+                                selected = TaskSensitivity.from(settings.taskSensitivity) == level,
+                                onClick = { vm.updateSettings { it.copy(taskSensitivity = level.name) } },
+                                label = { Text(level.label) },
+                            )
+                        }
+                    }
+                    Text(
+                        when (TaskSensitivity.from(settings.taskSensitivity)) {
+                            TaskSensitivity.STRICT -> "Fewest tasks: only clear appointments, deadlines and requests with a date."
+                            TaskSensitivity.BALANCED -> "Recommended: clear tasks are added; borderline ones ask first."
+                            TaskSensitivity.RELAXED -> "More tasks: most notifications with a future date are picked up."
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                    TextButton(onClick = {
+                        vm.repo.forgetLearning()
+                        android.widget.Toast.makeText(ctx, "Forgot what it learned from your choices", android.widget.Toast.LENGTH_SHORT).show()
+                    }) { Text("Reset what it learned per app") }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text("Default reminders for new tasks", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(6.dp))

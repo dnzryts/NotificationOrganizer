@@ -73,8 +73,18 @@ class DateTimeExtractorTest {
         assertNull(x(null))
     }
 
+    @Test fun timestampsOfPastEventsIgnored() {
+        // From a real notification: a time that is "now"-ish or past, with no future wording.
+        assertNull(x("Recent WhatsApp login. You logged in to WhatsApp on Windows at 10:06 am. Tap to view."))
+        assertNull(x("Payment received at 9:15 am"))
+        // ...but a past time with future wording means tomorrow.
+        assertEquals(at(2027, 1, 1, 9, 15), x("Reminder: standup will start at 9:15 am")!!.at)
+    }
+
     @Test fun pastDatesIgnored() {
         assertNull(x("Event on 2026-12-01 at 3pm"))
+        // A recent date without a year is in the past, not next year.
+        assertNull(x("Your parcel was delivered on 30 Dec"))
     }
 
     @Test fun dateWithoutYearRollsToNextYear() {

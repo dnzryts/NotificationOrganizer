@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.dp
 import com.notificationorganizer.domain.ReminderKind
 import com.notificationorganizer.domain.Reminders
 import com.notificationorganizer.domain.TaskItem
+import com.notificationorganizer.domain.TaskLikelihood
+import com.notificationorganizer.domain.TaskScore
 import com.notificationorganizer.reminders.TaskNotifier
 import java.time.Instant
 import java.time.LocalDate
@@ -67,6 +69,8 @@ fun TaskEditorSheet(
     onDismiss: () -> Unit,
     onSave: (TaskItem) -> Unit,
     onDelete: ((TaskItem) -> Unit)?,
+    /** Why the source notification looked like a task, if it came from one. */
+    why: TaskScore? = null,
 ) {
     val zone = ZoneId.systemDefault()
     var title by remember(initial) { mutableStateOf(initial.title) }
@@ -100,6 +104,27 @@ fun TaskEditorSheet(
                             if (initial.id == 0L && initial.dueAt != null) " · date found in the message" else "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+            }
+            if (why != null) {
+                Spacer(Modifier.height(10.dp))
+                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        val label = when (why.likelihood) {
+                            TaskLikelihood.HIGH -> "Likely a task"
+                            TaskLikelihood.MEDIUM -> "Maybe a task"
+                            TaskLikelihood.LOW -> "Probably not a task"
+                        }
+                        Text("Why this task? · $label (${why.score}/100)", style = MaterialTheme.typography.labelLarge)
+                        why.reasons.take(4).forEach {
+                            Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (initial.id != 0L && onDelete != null) Text(
+                            "Not a task? Delete it, and the app will learn from it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -189,7 +214,9 @@ fun TaskEditorSheet(
             Spacer(Modifier.height(22.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (onDelete != null && initial.id != 0L) {
-                    OutlinedButton(onClick = { onDelete(initial) }, modifier = Modifier.weight(1f)) { Text("Delete") }
+                    OutlinedButton(onClick = { onDelete(initial) }, modifier = Modifier.weight(1f)) {
+                        Text(if (initial.sourcePackage != null) "Not a task" else "Delete")
+                    }
                 }
                 Button(
                     onClick = {

@@ -16,6 +16,7 @@ Everything is stored locally on the phone. Nothing is uploaded.
 - Create a task from any notification (long-press → *Create task*, or tap the 📅 chip)
 - Dates and times in notifications are detected automatically ("tomorrow 3pm", "Mon 10:30am", "5 Jan", "15/01", "1530hrs", "in 2 hours")
 - Reminders **1 day before** and **1 hour before** (day-only tasks: the morning before and the morning of), with *Mark done* and *Snooze 15 min* buttons
+- **Smart filtering**: each notification gets a 0–100 "needs action" score from a future date, action words (appointment, due, meet, review…), requests ("can you…"), the kind of app, and what you've kept or discarded from that app before. Past events, receipts, logins/security alerts and promotions score low. High → added automatically, medium → asks first, low → ignored. Strictness: Strict / Balanced / Relaxed. The task editor shows *Why this task?*
 - **Automatic tasks** (default): when a message, email, bank alert or booking mentions a future time, the task is created with its reminders and a notification offers *Undo* / *Edit*. Switch to *Ask first* (one-tap *Add task*) or *Off* in Settings
 - Tasks tab grouped into Overdue / Today / Tomorrow / Upcoming / No date / Done; swipe to complete or delete with Undo
 - Reminders survive reboots; "Alarms & reminders" permission makes them on-the-minute

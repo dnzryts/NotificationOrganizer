@@ -130,7 +130,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setTaskDone(t: TaskItem, done: Boolean) = viewModelScope.launch { repo.saveTask(t.copy(done = done)) }
     fun deleteTask(t: TaskItem) = viewModelScope.launch { repo.deleteTask(t) }
     /** Undo for delete: saved again as a new row with the same content. */
-    fun restoreTask(t: TaskItem) = viewModelScope.launch { repo.saveTask(t.copy(id = 0)) }
+    fun restoreTask(t: TaskItem) = viewModelScope.launch { repo.restoreTask(t) }
 
     fun delete(r: NotificationRecord) = viewModelScope.launch { repo.delete(r.id) }
     fun restore(r: NotificationRecord) = viewModelScope.launch { repo.restore(r) }
