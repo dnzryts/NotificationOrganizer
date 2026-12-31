@@ -11,7 +11,7 @@ class DateTimeExtractorTest {
 
     // Thursday 31 Dec 2026, 10:00
     private val now = LocalDateTime.of(2026, 12, 31, 10, 0)
-    private fun x(s: String) = DateTimeExtractor.extract(s, now)
+    private fun x(s: String?) = DateTimeExtractor.extract(s, now)
     private fun at(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0) = LocalDateTime.of(y, mo, d, h, mi)
 
     @Test fun tomorrowWithTime() {
