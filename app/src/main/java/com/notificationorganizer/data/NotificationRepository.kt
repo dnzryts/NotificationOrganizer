@@ -224,6 +224,9 @@ class NotificationRepository private constructor(context: Context) {
         val remindHourBefore: Boolean = true,
         /** Seconds the app may stay in the background before it locks again. */
         val lockGraceSeconds: Int = 60,
+        /** Home-screen widget look: theme name and background opacity (0 = see-through, 1 = solid). */
+        val widgetTheme: String = "INDIGO",
+        val widgetOpacity: Float = 1f,
     )
 
     fun updateSettings(transform: (Settings) -> Settings) {
@@ -238,6 +241,8 @@ class NotificationRepository private constructor(context: Context) {
             .putBoolean("auto_add_tasks", s.autoAddTasks)
             .putBoolean("remind_day", s.remindDayBefore)
             .putBoolean("remind_hour", s.remindHourBefore)
+            .putString("widget_theme", s.widgetTheme)
+            .putFloat("widget_opacity", s.widgetOpacity)
             .putInt("lock_grace", s.lockGraceSeconds)
             .apply()
         _settings.value = s
@@ -253,6 +258,8 @@ class NotificationRepository private constructor(context: Context) {
         autoAddTasks = prefs.getBoolean("auto_add_tasks", true),
         remindDayBefore = prefs.getBoolean("remind_day", true),
         remindHourBefore = prefs.getBoolean("remind_hour", true),
+        widgetTheme = prefs.getString("widget_theme", "INDIGO") ?: "INDIGO",
+        widgetOpacity = prefs.getFloat("widget_opacity", 1f),
         lockGraceSeconds = prefs.getInt("lock_grace", 60),
     )
 

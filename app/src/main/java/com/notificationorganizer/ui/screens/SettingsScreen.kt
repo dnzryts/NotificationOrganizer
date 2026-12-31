@@ -53,6 +53,8 @@ import com.notificationorganizer.domain.InsightEngine
 import com.notificationorganizer.ui.MainViewModel
 import com.notificationorganizer.ui.UiState
 import com.notificationorganizer.ui.components.AppIcon
+import com.notificationorganizer.ui.components.WidgetStyleEditor
+import com.notificationorganizer.widget.WidgetTheme
 import com.notificationorganizer.ui.components.SectionCard
 import com.notificationorganizer.ui.theme.color
 
@@ -170,6 +172,17 @@ fun SettingsScreen(
                             )
                         }
                     }) { Text("Allow precise reminders") }
+                }
+            }
+        }
+
+        item {
+            SectionCard("Home-screen widget", subtitle = "Long-press your home screen → Widgets → Notification Organizer. Long-press the widget to resize it.") {
+                WidgetStyleEditor(
+                    theme = WidgetTheme.from(settings.widgetTheme),
+                    opacity = settings.widgetOpacity,
+                ) { theme, opacity ->
+                    vm.updateSettings { it.copy(widgetTheme = theme.name, widgetOpacity = opacity) }
                 }
             }
         }

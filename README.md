@@ -22,7 +22,8 @@ Everything is stored locally on the phone. Nothing is uploaded.
 
 **Home-screen widget**
 - Long-press your home screen → Widgets → *Notification Organizer*
-- Small: tasks due today with an overdue badge · Wide: Overdue / Today / Next 7 days tiles · Large: adds your next tasks and a **+** button
+- Resizes from a 1×1 counter and a one-row strip up to 4×4: Small shows tasks due today with an overdue badge · Wide: Overdue / Today / Next 7 days tiles · Large: adds your next tasks and a **+** button
+- Style: 5 themes (Indigo, Ocean, Sunset, Dark, Light) and background opacity from solid to fully clear — in Settings, or the widget's Customize (pencil) button on Android 12+
 - Tap a task to edit it; tap the counts to open Tasks. Task titles are hidden while app lock is on
 
 **Gestures**
