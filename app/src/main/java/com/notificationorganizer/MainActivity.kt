@@ -196,6 +196,8 @@ class MainActivity : AppCompatActivity() {
     private fun handleIntent(intent: Intent?) {
         val tab = intent?.getIntExtra(EXTRA_OPEN_TAB, -1) ?: -1
         if (tab >= 0) vm.tab.value = tab
+        val editId = intent?.getLongExtra(EXTRA_EDIT_TASK, -1L) ?: -1L
+        if (editId > 0) vm.editTaskById(editId)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -237,6 +239,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_OPEN_TAB = "open_tab"
         const val TAB_TASKS = 1
+        const val EXTRA_EDIT_TASK = "edit_task"
 
         /** Survives activity re-creation; 0 means "not in background". */
         private var backgroundedAt = 0L

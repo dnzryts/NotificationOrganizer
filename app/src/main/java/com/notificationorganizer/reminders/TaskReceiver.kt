@@ -45,6 +45,11 @@ class TaskReceiver : BroadcastReceiver() {
                         val task = repo.createTaskFromRecord(recordId)
                         if (task != null) TaskNotifier.showConfirmation(app, notifId, task) else TaskNotifier.cancel(app, notifId)
                     }
+                    ACTION_UNDO_AUTO -> {
+                        val id = intent.getLongExtra(EXTRA_TASK_ID, -1)
+                        repo.task(id)?.let { repo.deleteTask(it) }
+                        TaskNotifier.cancel(app, TaskNotifier.autoAddedNotificationId(id))
+                    }
                     ACTION_DISMISS -> TaskNotifier.cancel(app, intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0))
                     Intent.ACTION_BOOT_COMPLETED,
                     Intent.ACTION_MY_PACKAGE_REPLACED,
@@ -66,6 +71,7 @@ class TaskReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE = "com.notificationorganizer.TASK_SNOOZE"
         const val ACTION_ADD_FROM_NOTIFICATION = "com.notificationorganizer.ADD_TASK"
         const val ACTION_DISMISS = "com.notificationorganizer.DISMISS"
+        const val ACTION_UNDO_AUTO = "com.notificationorganizer.UNDO_AUTO_TASK"
 
         const val EXTRA_TASK_ID = "task_id"
         const val EXTRA_KIND = "kind"

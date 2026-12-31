@@ -97,14 +97,35 @@ fun SettingsScreen(
             val canNotify = TaskNotifier.canPost(ctx)
             val exact = ReminderScheduler.canScheduleExact(ctx)
             SectionCard("Tasks & reminders") {
-                ToggleRow(
-                    "📅  Suggest tasks",
-                    "When a message, email or booking mentions a date or time, offer to add it as a task.",
-                    settings.suggestTasks,
-                ) { on ->
-                    vm.updateSettings { it.copy(suggestTasks = on) }
-                    if (on) onRequestNotifications()
+                Text("📅  Tasks from notifications", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "When a message, email, bank alert or booking mentions a date or time.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val mode = when {
+                        !settings.suggestTasks -> 0
+                        settings.autoAddTasks -> 2
+                        else -> 1
+                    }
+                    listOf("Off", "Ask first", "Automatic").forEachIndexed { i, label ->
+                        FilterChip(
+                            selected = mode == i,
+                            onClick = {
+                                vm.updateSettings { it.copy(suggestTasks = i != 0, autoAddTasks = i == 2 || (i == 0 && it.autoAddTasks)) }
+                                if (i != 0) onRequestNotifications()
+                            },
+                            label = { Text(label) },
+                        )
+                    }
                 }
+                if (settings.suggestTasks) Text(
+                    if (settings.autoAddTasks) "Tasks are saved right away with reminders. Each one shows a notification with Undo."
+                    else "You'll get a notification with an Add task button.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
                 Spacer(Modifier.height(12.dp))
                 Text("Default reminders for new tasks", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(6.dp))

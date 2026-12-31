@@ -106,6 +106,13 @@ class NotificationDatabase(context: Context) :
         readableDatabase.rawQuery("SELECT * FROM tasks ORDER BY done, due_at IS NULL, due_at, created_at DESC", null)
             .use { c -> buildList { while (c.moveToNext()) add(c.toTask()) } }
 
+    /** An open task with the same title and due time (avoids duplicates when a message is repeated). */
+    fun findOpenTask(title: String, dueAt: Long?): TaskItem? =
+        readableDatabase.rawQuery(
+            "SELECT * FROM tasks WHERE done = 0 AND title = ? AND IFNULL(due_at, -1) = ? LIMIT 1",
+            arrayOf(title, (dueAt ?: -1L).toString()),
+        ).use { c -> if (c.moveToFirst()) c.toTask() else null }
+
     fun taskForNotification(notificationId: Long): TaskItem? =
         readableDatabase.rawQuery("SELECT * FROM tasks WHERE source_notification_id = ? LIMIT 1", arrayOf(notificationId.toString()))
             .use { c -> if (c.moveToFirst()) c.toTask() else null }

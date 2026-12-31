@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
@@ -96,7 +97,15 @@ class NotificationRepository private constructor(context: Context) {
         val dedupe = "${r.packageName}|${r.title}|${d.at}"
         if ((suggestedAt[dedupe] ?: 0L) > now - TimeUnit.HOURS.toMillis(6)) return
         suggestedAt[dedupe] = now
-        TaskNotifier.showSuggestion(appContext, r, d, due)
+        if (s.autoAddTasks) {
+            // Called on the capture service's worker thread, so blocking here is fine.
+            val draft = draftFromRecord(r)
+            if (db.findOpenTask(draft.title, draft.dueAt) != null) return
+            val task = runBlocking { saveTask(draft) }
+            TaskNotifier.showAutoAdded(appContext, task)
+        } else {
+            TaskNotifier.showSuggestion(appContext, r, d, due)
+        }
     }
 
     /** A pre-filled, unsaved task for a notification (title, notes, detected due time, default reminders). */
@@ -205,6 +214,8 @@ class NotificationRepository private constructor(context: Context) {
         val appLock: Boolean = false,
         /** Offer to create a task when a notification mentions a date/time. */
         val suggestTasks: Boolean = true,
+        /** With suggestions on: true = add the task straight away (with Undo), false = ask first. */
+        val autoAddTasks: Boolean = true,
         val remindDayBefore: Boolean = true,
         val remindHourBefore: Boolean = true,
         /** Seconds the app may stay in the background before it locks again. */
@@ -220,6 +231,7 @@ class NotificationRepository private constructor(context: Context) {
             .putInt("focus_end", s.focus.endHour)
             .putBoolean("app_lock", s.appLock)
             .putBoolean("suggest_tasks", s.suggestTasks)
+            .putBoolean("auto_add_tasks", s.autoAddTasks)
             .putBoolean("remind_day", s.remindDayBefore)
             .putBoolean("remind_hour", s.remindHourBefore)
             .putInt("lock_grace", s.lockGraceSeconds)
@@ -234,6 +246,7 @@ class NotificationRepository private constructor(context: Context) {
         focus = FocusWindow(prefs.getInt("focus_start", 9), prefs.getInt("focus_end", 18)),
         appLock = prefs.getBoolean("app_lock", false),
         suggestTasks = prefs.getBoolean("suggest_tasks", true),
+        autoAddTasks = prefs.getBoolean("auto_add_tasks", true),
         remindDayBefore = prefs.getBoolean("remind_day", true),
         remindHourBefore = prefs.getBoolean("remind_hour", true),
         lockGraceSeconds = prefs.getInt("lock_grace", 60),

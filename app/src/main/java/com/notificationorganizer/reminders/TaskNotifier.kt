@@ -140,6 +140,47 @@ object TaskNotifier {
         post(context, id, n)
     }
 
+    fun autoAddedNotificationId(taskId: Long) = (900_000 + taskId % 90_000).toInt()
+
+    /** "Task added automatically" with Undo and Edit. */
+    fun showAutoAdded(context: Context, task: TaskItem) {
+        if (!canPost(context)) return
+        ensureChannels(context)
+        val id = autoAddedNotificationId(task.id)
+        val whenText = task.dueAt?.let { describe(it, task.hasTime) } ?: "No date"
+        val reminders = listOfNotNull(
+            "1 day before".takeIf { task.remindDayBefore },
+            (if (task.hasTime) "1 hour before" else "morning of").takeIf { task.remindHourBefore },
+        ).joinToString(" & ")
+        val edit = PendingIntent.getActivity(
+            context, id,
+            Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_TASKS)
+                .putExtra(MainActivity.EXTRA_EDIT_TASK, task.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CH_SUGGESTIONS)
+            .setSmallIcon(R.drawable.ic_stat_notify)
+            .setColor(ACCENT)
+            .setContentTitle("✅ Task added: ${task.title}")
+            .setContentText("$whenText${task.sourceAppLabel?.let { " · from $it" } ?: ""}")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "$whenText${task.sourceAppLabel?.let { " · from $it" } ?: ""}" +
+                        if (reminders.isNotEmpty()) "\nReminders: $reminders" else ""
+                )
+            )
+            .setAutoCancel(true)
+            .setContentIntent(edit)
+            .addAction(0, "Undo", action(context, TaskReceiver.ACTION_UNDO_AUTO, id) {
+                putExtra(TaskReceiver.EXTRA_TASK_ID, task.id)
+            })
+            .addAction(0, "Edit", edit)
+            .build()
+        post(context, id, n)
+    }
+
     fun showConfirmation(context: Context, notificationId: Int, task: TaskItem) {
         if (!canPost(context)) return
         ensureChannels(context)

@@ -123,6 +123,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         editing.value = existing ?: repo.draftFromRecord(r)
     }
     fun editTask(t: TaskItem) { editing.value = t }
+    fun editTaskById(id: Long) = viewModelScope.launch { repo.task(id)?.let { editing.value = it } }
     fun closeEditor() { editing.value = null }
 
     fun saveTask(t: TaskItem) = viewModelScope.launch { repo.saveTask(t); editing.value = null }
