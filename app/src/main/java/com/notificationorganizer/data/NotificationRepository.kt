@@ -7,6 +7,13 @@ import com.notificationorganizer.domain.Categorizer
 import com.notificationorganizer.domain.Category
 import com.notificationorganizer.domain.FocusWindow
 import com.notificationorganizer.domain.NotificationRecord
+import com.notificationorganizer.domain.DateTimeExtractor
+import com.notificationorganizer.domain.DetectedTime
+import com.notificationorganizer.domain.Reminders
+import com.notificationorganizer.domain.TaskItem
+import com.notificationorganizer.reminders.ReminderScheduler
+import com.notificationorganizer.reminders.TaskNotifier
+import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +29,10 @@ import java.util.concurrent.TimeUnit
  */
 class NotificationRepository private constructor(context: Context) {
 
+    private val appContext = context.applicationContext
     private val db = NotificationDatabase(context.applicationContext)
+    /** Last time a task suggestion was shown per notification key/title, to avoid repeats. */
+    private val suggestedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -58,14 +68,85 @@ class NotificationRepository private constructor(context: Context) {
         if (db.isDuplicate(key, title, text, postedAt - TimeUnit.MINUTES.toMillis(10))) return false
 
         val category = Categorizer.categorize(packageName, title, text, systemCategory, overridesCache.orEmpty())
-        db.insert(
-            NotificationRecord(
-                key = key, packageName = packageName, appLabel = appLabel, title = title, text = text,
-                postedAt = postedAt, category = category, systemCategory = systemCategory,
-            )
+        val record = NotificationRecord(
+            key = key, packageName = packageName, appLabel = appLabel, title = title, text = text,
+            postedAt = postedAt, category = category, systemCategory = systemCategory,
         )
+        val id = db.insert(record)
         bump()
+        maybeSuggestTask(record.copy(id = id))
         return true
+    }
+
+    // ---- tasks ----
+
+    private val suggestCategories = setOf(Category.MESSAGES, Category.WORK, Category.CALENDAR, Category.FINANCE, Category.TRAVEL)
+
+    fun detect(r: NotificationRecord): DetectedTime? =
+        DateTimeExtractor.extract("${r.title.orEmpty()} ${r.text.orEmpty()}", LocalDateTime.now(zone))
+
+    private fun maybeSuggestTask(r: NotificationRecord) {
+        val s = _settings.value
+        if (!s.suggestTasks || r.category !in suggestCategories) return
+        val d = detect(r) ?: return
+        val (due, _) = Reminders.fromDetected(d, zone)
+        // Too soon for a useful reminder (e.g. "driver arriving in 5 mins").
+        if (due - System.currentTimeMillis() < TimeUnit.MINUTES.toMillis(90)) return
+        val now = System.currentTimeMillis()
+        val dedupe = "${r.packageName}|${r.title}|${d.at}"
+        if ((suggestedAt[dedupe] ?: 0L) > now - TimeUnit.HOURS.toMillis(6)) return
+        suggestedAt[dedupe] = now
+        TaskNotifier.showSuggestion(appContext, r, d, due)
+    }
+
+    /** A pre-filled, unsaved task for a notification (title, notes, detected due time, default reminders). */
+    fun draftFromRecord(r: NotificationRecord): TaskItem {
+        val d = detect(r)
+        val s = _settings.value
+        return TaskItem(
+            title = r.title?.takeIf { it.isNotBlank() } ?: r.appLabel,
+            notes = r.text,
+            dueAt = d?.let { Reminders.fromDetected(it, zone).first },
+            hasTime = d?.hasTime ?: true,
+            remindDayBefore = s.remindDayBefore,
+            remindHourBefore = s.remindHourBefore,
+            sourceNotificationId = r.id,
+            sourcePackage = r.packageName,
+            sourceAppLabel = r.appLabel,
+        )
+    }
+
+    suspend fun task(id: Long): TaskItem? = withContext(Dispatchers.IO) { db.task(id) }
+    suspend fun tasks(): List<TaskItem> = withContext(Dispatchers.IO) { db.tasks() }
+
+    /** Inserts or updates, then (re)schedules its reminders. Returns the saved task. */
+    suspend fun saveTask(t: TaskItem): TaskItem {
+        val saved = withContext(Dispatchers.IO) {
+            if (t.id == 0L) t.copy(id = db.insertTask(t)) else t.also { db.updateTask(it) }
+        }
+        if (saved.done) {
+            ReminderScheduler.cancel(appContext, saved.id)
+            TaskNotifier.cancel(appContext, TaskNotifier.reminderNotificationId(saved.id))
+        } else ReminderScheduler.schedule(appContext, saved)
+        bump()
+        return saved
+    }
+
+    suspend fun deleteTask(t: TaskItem) {
+        withContext(Dispatchers.IO) { db.deleteTask(t.id) }
+        ReminderScheduler.cancel(appContext, t.id)
+        TaskNotifier.cancel(appContext, TaskNotifier.reminderNotificationId(t.id))
+        bump()
+    }
+
+    suspend fun createTaskFromRecord(recordId: Long): TaskItem? {
+        val r = withContext(Dispatchers.IO) { db.recordById(recordId) } ?: return null
+        withContext(Dispatchers.IO) { db.taskForNotification(recordId) }?.let { return it }
+        return saveTask(draftFromRecord(r))
+    }
+
+    suspend fun rescheduleAll() {
+        tasks().filter { !it.done && it.dueAt != null }.forEach { ReminderScheduler.schedule(appContext, it) }
     }
 
     // ---- queries ----
@@ -122,6 +203,10 @@ class NotificationRepository private constructor(context: Context) {
         val retentionDays: Int = 30,
         val focus: FocusWindow = FocusWindow(),
         val appLock: Boolean = false,
+        /** Offer to create a task when a notification mentions a date/time. */
+        val suggestTasks: Boolean = true,
+        val remindDayBefore: Boolean = true,
+        val remindHourBefore: Boolean = true,
         /** Seconds the app may stay in the background before it locks again. */
         val lockGraceSeconds: Int = 60,
     )
@@ -134,6 +219,9 @@ class NotificationRepository private constructor(context: Context) {
             .putInt("focus_start", s.focus.startHour)
             .putInt("focus_end", s.focus.endHour)
             .putBoolean("app_lock", s.appLock)
+            .putBoolean("suggest_tasks", s.suggestTasks)
+            .putBoolean("remind_day", s.remindDayBefore)
+            .putBoolean("remind_hour", s.remindHourBefore)
             .putInt("lock_grace", s.lockGraceSeconds)
             .apply()
         _settings.value = s
@@ -145,6 +233,9 @@ class NotificationRepository private constructor(context: Context) {
         retentionDays = prefs.getInt("retention", 30),
         focus = FocusWindow(prefs.getInt("focus_start", 9), prefs.getInt("focus_end", 18)),
         appLock = prefs.getBoolean("app_lock", false),
+        suggestTasks = prefs.getBoolean("suggest_tasks", true),
+        remindDayBefore = prefs.getBoolean("remind_day", true),
+        remindHourBefore = prefs.getBoolean("remind_hour", true),
         lockGraceSeconds = prefs.getInt("lock_grace", 60),
     )
 

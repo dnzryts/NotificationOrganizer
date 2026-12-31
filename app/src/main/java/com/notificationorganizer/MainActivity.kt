@@ -1,6 +1,16 @@
 package com.notificationorganizer
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.rounded.TaskAlt
+import com.notificationorganizer.ui.components.TaskEditorSheet
+import com.notificationorganizer.ui.screens.TasksScreen
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -45,6 +55,7 @@ import com.notificationorganizer.ui.theme.NotificationOrganizerTheme
 
 private enum class Tab(val label: String, val selectedIcon: ImageVector, val icon: ImageVector) {
     TODAY("Today", Icons.Rounded.Notifications, Icons.Outlined.Notifications),
+    TASKS("Tasks", Icons.Rounded.TaskAlt, Icons.Outlined.TaskAlt),
     DASHBOARD("Dashboard", Icons.Rounded.SpaceDashboard, Icons.Outlined.SpaceDashboard),
     INSIGHTS("Insights", Icons.Rounded.Lightbulb, Icons.Outlined.Lightbulb),
     SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
@@ -88,10 +99,14 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         locked = savedInstanceState?.getBoolean("locked") ?: lockSettings.appLock
+        handleIntent(intent)
         setContent {
             NotificationOrganizerTheme {
                 if (locked) LockScreen(onUnlock = ::unlock)
-                else MainContent()
+                else {
+                    MainContent()
+                    TaskEditorHost()
+                }
             }
         }
     }
@@ -133,12 +148,59 @@ class MainActivity : AppCompatActivity() {
             ) { current ->
                 when (current) {
                     Tab.TODAY -> TodayScreen(state, vm)
+                    Tab.TASKS -> TasksScreen(state, vm)
                     Tab.DASHBOARD -> DashboardScreen(state, vm)
                     Tab.INSIGHTS -> InsightsScreen(state, vm)
-                    Tab.SETTINGS -> SettingsScreen(state, vm, onAppLockChange = ::setAppLock)
+                    Tab.SETTINGS -> SettingsScreen(
+                        state, vm,
+                        onAppLockChange = ::setAppLock,
+                        onRequestNotifications = { ensureNotificationPermission(force = true) },
+                    )
                 }
             }
         }
+    }
+
+    @Composable
+    private fun TaskEditorHost() {
+        val editing by vm.editing.collectAsStateWithLifecycle()
+        editing?.let { t ->
+            TaskEditorSheet(
+                initial = t,
+                onDismiss = vm::closeEditor,
+                onSave = { saved ->
+                    if (saved.dueAt != null) ensureNotificationPermission(force = true)
+                    vm.saveTask(saved)
+                    Toast.makeText(this, if (t.id == 0L) "Task added" else "Task saved", Toast.LENGTH_SHORT).show()
+                },
+                onDelete = { del -> vm.deleteTask(del); vm.closeEditor() },
+            )
+        }
+    }
+
+    private val notificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) Toast.makeText(this, "Reminders need notification permission (Settings → Apps → Notification Organizer).", Toast.LENGTH_LONG).show()
+        }
+
+    /** Android 13+: ask to post notifications (reminders, suggestions). Without [force] it asks only once. */
+    fun ensureNotificationPermission(force: Boolean = false) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
+        if (!force && prefs.getBoolean("asked_post_notifications", false)) return
+        prefs.edit().putBoolean("asked_post_notifications", true).apply()
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val tab = intent?.getIntExtra(EXTRA_OPEN_TAB, -1) ?: -1
+        if (tab >= 0) vm.tab.value = tab
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -168,9 +230,14 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         // The user may have just granted access in system settings.
         vm.refreshAccess()
+        // Once notifications are being captured, ask (once) so task suggestions and reminders can be shown.
+        if (vm.state.value.accessGranted && vm.repo.settings.value.suggestTasks) ensureNotificationPermission()
     }
 
     companion object {
+        const val EXTRA_OPEN_TAB = "open_tab"
+        const val TAB_TASKS = 1
+
         /** Survives activity re-creation; 0 means "not in background". */
         private var backgroundedAt = 0L
     }

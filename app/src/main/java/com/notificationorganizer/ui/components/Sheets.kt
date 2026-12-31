@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AddTask
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -158,6 +159,9 @@ fun NotificationSheet(
             }
             Spacer(Modifier.height(8.dp))
 
+            ActionRow(Icons.Rounded.AddTask, "Create task") {
+                vm.taskFromNotification(r); onDismiss()
+            }
             ActionRow(Icons.AutoMirrored.Rounded.OpenInNew, "Open ${r.appLabel}") {
                 if (!openApp(ctx, r.packageName)) Toast.makeText(ctx, "Can't open this app", Toast.LENGTH_SHORT).show()
                 onDismiss()

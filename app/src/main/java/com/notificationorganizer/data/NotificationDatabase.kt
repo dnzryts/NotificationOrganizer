@@ -8,10 +8,11 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.notificationorganizer.domain.AppPref
 import com.notificationorganizer.domain.Category
 import com.notificationorganizer.domain.NotificationRecord
+import com.notificationorganizer.domain.TaskItem
 
 /** Plain SQLite storage — small, dependency-free and fast enough for a few thousand rows a day. */
 class NotificationDatabase(context: Context) :
-    SQLiteOpenHelper(context, "notifications.db", null, 1) {
+    SQLiteOpenHelper(context, "notifications.db", null, 2) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -43,9 +44,93 @@ class NotificationDatabase(context: Context) :
             )
             """.trimIndent()
         )
+        createTasks(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createTasks(db)
+    }
+
+    private fun createTasks(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                notes TEXT,
+                due_at INTEGER,
+                has_time INTEGER NOT NULL DEFAULT 1,
+                remind_day INTEGER NOT NULL DEFAULT 1,
+                remind_hour INTEGER NOT NULL DEFAULT 1,
+                source_notification_id INTEGER,
+                source_package TEXT,
+                source_app_label TEXT,
+                created_at INTEGER NOT NULL,
+                done INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+    }
+
+    // ---- tasks ----
+
+    private fun TaskItem.values() = ContentValues().apply {
+        put("title", title)
+        put("notes", notes)
+        if (dueAt != null) put("due_at", dueAt) else putNull("due_at")
+        put("has_time", if (hasTime) 1 else 0)
+        put("remind_day", if (remindDayBefore) 1 else 0)
+        put("remind_hour", if (remindHourBefore) 1 else 0)
+        if (sourceNotificationId != null) put("source_notification_id", sourceNotificationId) else putNull("source_notification_id")
+        put("source_package", sourcePackage)
+        put("source_app_label", sourceAppLabel)
+        put("created_at", createdAt)
+        put("done", if (done) 1 else 0)
+    }
+
+    fun insertTask(t: TaskItem): Long = writableDatabase.insert("tasks", null, t.values())
+
+    fun updateTask(t: TaskItem) {
+        writableDatabase.update("tasks", t.values(), "id = ?", arrayOf(t.id.toString()))
+    }
+
+    fun deleteTask(id: Long) {
+        writableDatabase.delete("tasks", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun task(id: Long): TaskItem? =
+        readableDatabase.rawQuery("SELECT * FROM tasks WHERE id = ?", arrayOf(id.toString()))
+            .use { c -> if (c.moveToFirst()) c.toTask() else null }
+
+    fun tasks(): List<TaskItem> =
+        readableDatabase.rawQuery("SELECT * FROM tasks ORDER BY done, due_at IS NULL, due_at, created_at DESC", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.toTask()) } }
+
+    fun taskForNotification(notificationId: Long): TaskItem? =
+        readableDatabase.rawQuery("SELECT * FROM tasks WHERE source_notification_id = ? LIMIT 1", arrayOf(notificationId.toString()))
+            .use { c -> if (c.moveToFirst()) c.toTask() else null }
+
+    fun recordById(id: Long): NotificationRecord? =
+        readableDatabase.rawQuery("SELECT * FROM notifications WHERE id = ?", arrayOf(id.toString()))
+            .use { c -> if (c.moveToFirst()) c.toRecord() else null }
+
+    private fun Cursor.toTask(): TaskItem {
+        fun col(n: String) = getColumnIndexOrThrow(n)
+        return TaskItem(
+            id = getLong(col("id")),
+            title = getString(col("title")),
+            notes = getString(col("notes")),
+            dueAt = if (isNull(col("due_at"))) null else getLong(col("due_at")),
+            hasTime = getInt(col("has_time")) == 1,
+            remindDayBefore = getInt(col("remind_day")) == 1,
+            remindHourBefore = getInt(col("remind_hour")) == 1,
+            sourceNotificationId = if (isNull(col("source_notification_id"))) null else getLong(col("source_notification_id")),
+            sourcePackage = getString(col("source_package")),
+            sourceAppLabel = getString(col("source_app_label")),
+            createdAt = getLong(col("created_at")),
+            done = getInt(col("done")) == 1,
+        )
+    }
 
     fun insert(r: NotificationRecord): Long = writableDatabase.insert("notifications", null, ContentValues().apply {
         put("notif_key", r.key)

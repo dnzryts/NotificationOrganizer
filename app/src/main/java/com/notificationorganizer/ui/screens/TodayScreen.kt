@@ -26,6 +26,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.notificationorganizer.ui.TodayFilter
+import com.notificationorganizer.domain.DetectedTime
+import com.notificationorganizer.domain.Reminders
+import com.notificationorganizer.reminders.TaskNotifier
+import java.time.LocalDate
 import com.notificationorganizer.ui.components.NotificationSheet
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
@@ -146,6 +150,9 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
             undoable("Notification deleted") { vm.restore(r) }
         },
         onLongPress = { r -> sheetRecord = r },
+        onCreateTask = { r -> vm.taskFromNotification(r) },
+        taskIds = state.taskSourceIds,
+        detect = { r -> vm.repo.detect(r) },
     )
 
     Box(Modifier.fillMaxSize()) {
@@ -164,6 +171,36 @@ fun TodayScreen(state: UiState, vm: MainViewModel) {
                 onPendingClick = { mode = ViewMode.ACTION },
                 onCategoryClick = { c -> vm.setFilter(filter.copy(category = if (filter.category == c) null else c)) },
             )
+        }
+
+        val now = System.currentTimeMillis()
+        val endOfToday = LocalDate.now(zone).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val dueSoon = state.tasks.filter { !it.done && it.dueAt != null && it.dueAt < endOfToday }
+        if (dueSoon.isNotEmpty() && state.day == LocalDate.now(zone)) item {
+            val overdue = dueSoon.count { it.dueAt!! < now && it.hasTime }
+            Surface(
+                onClick = { vm.tab.value = 1 },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+            ) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("⏰", style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${dueSoon.size} task${if (dueSoon.size == 1) "" else "s"} due today" + if (overdue > 0) " · $overdue overdue" else "",
+                            style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                        Text(
+                            dueSoon.take(2).joinToString(" · ") { it.title },
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text("View →", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                }
+            }
         }
 
         item {
@@ -311,6 +348,10 @@ private class RowActions(
     val onSwipeRight: (NotificationRecord) -> Unit,
     val onSwipeLeft: (NotificationRecord) -> Unit,
     val onLongPress: (NotificationRecord) -> Unit,
+    val onCreateTask: (NotificationRecord) -> Unit,
+    /** Notification ids that already became tasks. */
+    val taskIds: Set<Long>,
+    val detect: (NotificationRecord) -> DetectedTime?,
 )
 
 @Composable
@@ -426,6 +467,7 @@ private fun NotificationRow(r: NotificationRecord, vm: MainViewModel, showCatego
                 r.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = if (expanded) 20 else 2, overflow = TextOverflow.Ellipsis,
             )
+            TaskChip(r, actions)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             IconButton(onClick = { vm.toggleStar(r) }) {
@@ -494,6 +536,28 @@ private fun SwipeableRow(r: NotificationRecord, actions: RowActions, content: @C
 }
 
 private data class Quad(val bg: Color, val icon: ImageVector, val label: String, val align: Alignment)
+
+/** "📅 Tomorrow, 3 PM · Add task" under notifications that mention a time; "✅ In tasks" once added. */
+@Composable
+private fun TaskChip(r: NotificationRecord, actions: RowActions) {
+    val hasTask = r.id in actions.taskIds
+    val detected = remember(r.id, r.title, r.text) { actions.detect(r) }
+    if (!hasTask && detected == null) return
+    Spacer(Modifier.height(6.dp))
+    Surface(
+        onClick = { actions.onCreateTask(r) },
+        shape = CircleShape,
+        color = if (hasTask) MaterialTheme.colorScheme.tertiary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+    ) {
+        Text(
+            if (hasTask) "✅ In tasks"
+            else "📅 " + TaskNotifier.describe(Reminders.fromDetected(detected!!, ZoneId.systemDefault()).first, detected.hasTime) + "  ·  Add task",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (hasTask) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
 
 @Composable
 fun AccessBanner() {

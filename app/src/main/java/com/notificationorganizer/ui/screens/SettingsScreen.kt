@@ -1,6 +1,10 @@
 package com.notificationorganizer.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import com.notificationorganizer.reminders.ReminderScheduler
+import com.notificationorganizer.reminders.TaskNotifier
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,7 +57,12 @@ import com.notificationorganizer.ui.components.SectionCard
 import com.notificationorganizer.ui.theme.color
 
 @Composable
-fun SettingsScreen(state: UiState, vm: MainViewModel, onAppLockChange: (Boolean) -> Unit) {
+fun SettingsScreen(
+    state: UiState,
+    vm: MainViewModel,
+    onAppLockChange: (Boolean) -> Unit,
+    onRequestNotifications: () -> Unit,
+) {
     val ctx = LocalContext.current
     val settings by vm.repo.settings.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
@@ -79,6 +88,67 @@ fun SettingsScreen(state: UiState, vm: MainViewModel, onAppLockChange: (Boolean)
                 Spacer(Modifier.height(8.dp))
                 ToggleRow("Record notifications", "Pause to stop saving new notifications.", settings.captureEnabled) { on ->
                     vm.updateSettings { it.copy(captureEnabled = on) }
+                }
+            }
+        }
+
+        item {
+            // Re-read permission state whenever this card is shown (the user may come back from system settings).
+            val canNotify = TaskNotifier.canPost(ctx)
+            val exact = ReminderScheduler.canScheduleExact(ctx)
+            SectionCard("Tasks & reminders") {
+                ToggleRow(
+                    "📅  Suggest tasks",
+                    "When a message, email or booking mentions a date or time, offer to add it as a task.",
+                    settings.suggestTasks,
+                ) { on ->
+                    vm.updateSettings { it.copy(suggestTasks = on) }
+                    if (on) onRequestNotifications()
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Default reminders for new tasks", style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = settings.remindDayBefore,
+                        onClick = { vm.updateSettings { it.copy(remindDayBefore = !it.remindDayBefore) } },
+                        label = { Text("1 day before") },
+                    )
+                    FilterChip(
+                        selected = settings.remindHourBefore,
+                        onClick = { vm.updateSettings { it.copy(remindHourBefore = !it.remindHourBefore) } },
+                        label = { Text("1 hour before") },
+                    )
+                }
+                if (!canNotify) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "⚠️ Notifications are off for this app, so reminders can't be shown.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+                    )
+                    OutlinedButton(onClick = {
+                        onRequestNotifications()
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }) { Text("Allow notifications") }
+                }
+                if (!exact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Reminders may arrive a few minutes late. Allow \"Alarms & reminders\" for on-the-minute reminders.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(onClick = {
+                        runCatching {
+                            ctx.startActivity(
+                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }) { Text("Allow precise reminders") }
                 }
             }
         }

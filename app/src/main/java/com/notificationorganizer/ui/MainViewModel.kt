@@ -10,6 +10,7 @@ import com.notificationorganizer.domain.DaySummary
 import com.notificationorganizer.domain.InsightEngine
 import com.notificationorganizer.domain.NotificationRecord
 import com.notificationorganizer.domain.Suggestion
+import com.notificationorganizer.domain.TaskItem
 import com.notificationorganizer.service.NotificationCaptureService
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +31,11 @@ data class UiState(
     val week: List<Pair<LocalDate, Int>> = emptyList(),
     val appPrefs: List<AppPref> = emptyList(),
     val accessGranted: Boolean = false,
-)
+    val tasks: List<TaskItem> = emptyList(),
+) {
+    /** Notification ids that already have a task, so their "Add task" chip can be hidden. */
+    val taskSourceIds: Set<Long> get() = tasks.mapNotNull { it.sourceNotificationId }.toSet()
+}
 
 /** Narrows the Today list; set from Today itself or by tapping charts elsewhere. */
 data class TodayFilter(
@@ -80,6 +85,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             suggestions = suggestions,
             week = week,
             appPrefs = repo.appPrefs(),
+            tasks = repo.tasks(),
         )
     }
 
@@ -102,6 +108,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun suggestionKey(s: Suggestion) = "${_state.value.day}|${s.title}"
     fun dismiss(s: Suggestion) { dismissed.value = dismissed.value + suggestionKey(s) }
     fun restoreSuggestions() { dismissed.value = dismissed.value.filterNot { it.startsWith("${_state.value.day}|") }.toSet() }
+
+    // ---- tasks ----
+
+    /** The task open in the editor sheet (new drafts have id 0); null when closed. */
+    val editing = MutableStateFlow<TaskItem?>(null)
+
+    fun newTask() {
+        val s = repo.settings.value
+        editing.value = TaskItem(title = "", dueAt = null, remindDayBefore = s.remindDayBefore, remindHourBefore = s.remindHourBefore)
+    }
+    fun taskFromNotification(r: NotificationRecord) {
+        val existing = _state.value.tasks.firstOrNull { it.sourceNotificationId == r.id }
+        editing.value = existing ?: repo.draftFromRecord(r)
+    }
+    fun editTask(t: TaskItem) { editing.value = t }
+    fun closeEditor() { editing.value = null }
+
+    fun saveTask(t: TaskItem) = viewModelScope.launch { repo.saveTask(t); editing.value = null }
+    fun setTaskDone(t: TaskItem, done: Boolean) = viewModelScope.launch { repo.saveTask(t.copy(done = done)) }
+    fun deleteTask(t: TaskItem) = viewModelScope.launch { repo.deleteTask(t) }
+    /** Undo for delete: saved again as a new row with the same content. */
+    fun restoreTask(t: TaskItem) = viewModelScope.launch { repo.saveTask(t.copy(id = 0)) }
 
     fun delete(r: NotificationRecord) = viewModelScope.launch { repo.delete(r.id) }
     fun restore(r: NotificationRecord) = viewModelScope.launch { repo.restore(r) }

@@ -12,6 +12,14 @@ Everything is stored locally on the phone. Nothing is uploaded.
 - Search, category filters, star items, tick off action items
 - Browse previous days
 
+**Tasks & reminders**
+- Create a task from any notification (long-press → *Create task*, or tap the 📅 chip)
+- Dates and times in notifications are detected automatically ("tomorrow 3pm", "Mon 10:30am", "5 Jan", "15/01", "1530hrs", "in 2 hours")
+- Reminders **1 day before** and **1 hour before** (day-only tasks: the morning before and the morning of), with *Mark done* and *Snooze 15 min* buttons
+- Optional suggestion notification when a message, email or booking mentions a time: tap *Add task* without opening the app
+- Tasks tab grouped into Overdue / Today / Tomorrow / Upcoming / No date / Done; swipe to complete or delete with Undo
+- Reminders survive reboots; "Alarms & reminders" permission makes them on-the-minute
+
 **Gestures**
 - Swipe a notification right → mark done (or star), left → delete, with **Undo**
 - Long-press a notification → open the app, copy text, star, show only that app, change the app's category, stop recording it
